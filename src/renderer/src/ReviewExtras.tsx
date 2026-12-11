@@ -16,11 +16,11 @@ import { lockOf, setLock, type Lock } from './controls'
 import { Menu, MenuItem } from './Menu'
 import type { PageSettings } from './pageSettings'
 import { Button, Group, Rows } from './ui'
+import { spellLanguages, updateSettings, useSettings } from './settings'
 
 export const markups = { all: 'Alle Markups', none: 'Ohne Markup', original: 'Original' } as const
 export type Markup = keyof typeof markups
 
-const languages = { 'de-DE': 'Deutsch', 'en-US': 'Englisch (USA)', 'en-GB': 'Englisch (GB)', fr: 'Französisch', 'es-ES': 'Spanisch', 'it-IT': 'Italienisch' } as const
 const locks: Record<Lock, string> = { none: 'Keine Einschränkung', forms: 'Nur Formulare ausfüllen', readonly: 'Schreibgeschützt' }
 
 export type ReviewExtrasProps = {
@@ -39,13 +39,8 @@ export default function ReviewExtras({ editor, page, markup, onMarkup, hideInk, 
     selector: ({ editor }) => ({ on: tracking(editor), total: changes(editor.state.doc).length, here: !!changeAt(editor), lock: lockOf(editor.state.doc.attrs.locked) })
   })
   const [issues, setIssues] = useState<Issue[] | null>(null)
-  const [language, setLanguage] = useState(() => localStorage.getItem('spell.language') ?? 'de-DE')
-
-  const choose = (code: string) => {
-    setLanguage(code)
-    localStorage.setItem('spell.language', code)
-    void window.api.setSpellLanguage(code)
-  }
+  const { spellLanguage: language } = useSettings()
+  const choose = (code: string) => updateSettings({ spellLanguage: code })
   const compare = async () => {
     const path = await window.api.pickFile()
     if (!path) return
@@ -65,7 +60,7 @@ export default function ReviewExtras({ editor, page, markup, onMarkup, hideInk, 
 
       <Group label="Sprache">
         <Menu trigger={(open, toggle) => <Button title="Sprache der Rechtschreibprüfung" big icon={<GlobeRegular />} label="Sprache ▾" active={open} onClick={toggle} />}>
-          {(close) => Object.entries(languages).map(([code, name]) => <MenuItem key={code} label={name} checked={language === code} onClick={() => (close(), choose(code))} />)}
+          {(close) => Object.entries(spellLanguages).map(([code, name]) => <MenuItem key={code} label={name} checked={language === code} onClick={() => (close(), choose(code))} />)}
         </Menu>
       </Group>
 

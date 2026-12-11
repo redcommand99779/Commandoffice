@@ -35,6 +35,11 @@ const api = {
     return () => ipcRenderer.removeListener('context-menu', listener)
   },
   setSpellLanguage: (code: string): Promise<void> => ipcRenderer.invoke('spell:language', code),
+  setUiLanguage: (code: 'de' | 'en'): Promise<void> => ipcRenderer.invoke('ui:language', code),
+  setUiZoom: (factor: number): Promise<void> => ipcRenderer.invoke('ui:zoom', factor),
+  appVersion: (): Promise<string> => ipcRenderer.invoke('app:version'),
+  checkUpdate: (): Promise<{ status: 'development' | 'current' | 'loading' | 'ready' | 'failed'; version?: string }> => ipcRenderer.invoke('update:check'),
+  keepWindow: (): void => ipcRenderer.send('update:keep'),
   openLink: (url: string): Promise<void> => ipcRenderer.invoke('link:open', url),
   print: (): Promise<void> => ipcRenderer.invoke('print:paper'),
   printPreview: (): Promise<Uint8Array> => ipcRenderer.invoke('print:preview'),

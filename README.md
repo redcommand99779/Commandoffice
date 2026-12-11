@@ -2,9 +2,25 @@
 
 Eigenes Office-Programm für Windows (Electron, React, TypeScript).
 
-Die Programme heißen **Script** (Texte), **Matrix** (Tabellen) und **Deck** (Folien). Jedes hat ein eigenes Logo im Farbverlauf von Neonpink zu Hellblau (`src/renderer/src/Logo.tsx`). Das App-Symbol liegt in `resources/` und lässt sich mit `npx electron scripts/make-icons.mjs` aus `resources/icon.svg` neu erzeugen.
+Die Programme heißen **Script** (Texte), **Matrix** (Tabellen), **Deck** (Folien) und **IDE** (Programmieren). Jedes hat ein eigenes Logo im gewählten Farbverlauf, von Haus aus Neonpink zu Hellblau (`src/renderer/src/Logo.tsx`). Das App-Symbol liegt in `resources/` und lässt sich mit `npx electron scripts/make-icons.mjs` aus `resources/icon.svg` neu erzeugen.
 
-## Starten
+## Installieren
+
+Unter [Releases](https://github.com/redcommand99779/Commandoffice/releases) die Datei `Commandoffice-Setup-….exe` herunterladen und starten. Die App ist nicht signiert: Windows warnt deshalb („Der Computer wurde durch Windows geschützt“, dann **Weitere Informationen** > **Trotzdem ausführen**). Ist **Smart App Control** eingeschaltet, blockiert Windows sie ganz.
+
+Die installierte App sucht beim Start nach neuen Versionen, lädt sie im Hintergrund und fragt, ob sie neu starten soll. Von Hand: Einstellungen > Allgemein > **Nach Updates suchen**.
+
+**Neue Version veröffentlichen:** `version` in `package.json` erhöhen, committen und eine passende Marke hochladen. GitHub baut die Setup.exe dann selbst (`.github/workflows/release.yml`).
+
+```powershell
+git tag v0.1.1
+```
+
+```powershell
+git push origin main v0.1.1
+```
+
+## Starten aus dem Quelltext
 
 Gebraucht werden Windows und [Node.js](https://nodejs.org) (LTS-Version). Das Repo herunterladen (grüner Knopf **Code** > **Download ZIP**), entpacken und im Ordner in der PowerShell ausführen:
 
@@ -14,6 +30,17 @@ npm start
 ```
 
 Das erste `npm install` lädt einige hundert MB herunter. Danach reicht `npm start`.
+
+## Einstellungen
+
+Über die Startseite, das Zahnrad in der Titelleiste, den Reiter **Datei** oder die Befehlssuche:
+
+- **Allgemein:** Sprache (Deutsch/Englisch), dein Name, Startverhalten, automatisches Speichern
+- **Aussehen:** hell, dunkel oder wie Windows, sieben Farbschemata oder eigene Farben, Hintergrund, Größe und Schrift der Oberfläche, runde oder eckige Ecken
+- **Menüband:** Beschriftungen an/aus, Reiter ausblenden
+- **Schreiben:** Zoom, Lineal und Absatzmarken beim Start, Rechtschreibung, Design, Papierformat und Ränder für neue Dokumente
+
+Die englische Sprache übersetzt die Oberfläche. Text, den das Programm ins Dokument schreibt (zum Beispiel die Überschrift des Inhaltsverzeichnisses), bleibt deutsch.
 
 ## Plan
 
@@ -47,7 +74,7 @@ Eine Liste aller Word-Funktionen und was noch fehlt steht in [WORD-LUECKEN.md](W
    - ✅ 6h **Alle Reiter wie in Word**: Zeichnen, Entwurf, Sendungen (Serienbrief), Entwicklertools, Hilfe und die fehlenden Knöpfe in den übrigen Reitern. Einzelheiten in [WORD-LUECKEN.md](WORD-LUECKEN.md)
 7. Matrix (Tabellen)
 8. Deck (Folien)
-9. **Code-Editor wie VS Code** (eigenes Programm in der Startseite, Name noch offen):
+9. **IDE** (Code-Editor, eigenes Programm in der Startseite):
    - 9a Grundlage: Monaco-Editor (der Editor aus VS Code, MIT-Lizenz) mit Syntaxfarben, Suchen, Minikarte, Diff-Ansicht
    - 9b Ordner öffnen, Dateibaum, Reiter für mehrere Dateien, Speichern
    - 9c Suche in allen Dateien, Einstellungen, Themes (hell/dunkel)

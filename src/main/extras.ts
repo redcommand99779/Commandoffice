@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { setUiLanguage, tr } from './language'
 
 const imageTypes: Record<string, string> = {
   '.png': 'image/png',
@@ -11,13 +12,28 @@ const imageTypes: Record<string, string> = {
   '.bmp': 'image/bmp'
 }
 
+// Gedruckt wird immer in 100 %, auch wenn die Oberfläche größer oder kleiner gestellt ist
+async function unzoomed<T>(contents: Electron.WebContents, action: () => Promise<T>): Promise<T> {
+  const zoom = contents.getZoomFactor()
+  if (zoom === 1) return action()
+  contents.setZoomFactor(1)
+  try {
+    return await action()
+  } finally {
+    contents.setZoomFactor(zoom)
+  }
+}
+
+const toPdf = (contents: Electron.WebContents) =>
+  unzoomed(contents, () => contents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }))
+
 export function registerExtraHandlers(): void {
   const windowOf = (event: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender)!
 
   // Bilder werden direkt ins Dokument eingebettet, damit die Datei alles enthält
   ipcMain.handle('image:pick', async (event) => {
     const result = await dialog.showOpenDialog(windowOf(event), {
-      filters: [{ name: 'Bilder', extensions: Object.keys(imageTypes).map((ext) => ext.slice(1)) }],
+      filters: [{ name: tr('Bilder'), extensions: Object.keys(imageTypes).map((ext) => ext.slice(1)) }],
       properties: ['openFile']
     })
     if (result.canceled) return null
@@ -48,19 +64,23 @@ export function registerExtraHandlers(): void {
     if (['de-DE', 'en-US', 'en-GB', 'fr', 'es-ES', 'it-IT'].includes(code)) event.sender.session.setSpellCheckerLanguages([code])
   })
 
+  ipcMain.handle('ui:language', (_event, code: string) => void setUiLanguage(code))
+
+  ipcMain.handle('ui:zoom', (event, factor: number) => {
+    if (factor >= 0.5 && factor <= 2) event.sender.setZoomFactor(factor)
+  })
+
   ipcMain.handle('link:open', async (_event, url: string) => {
     if (/^(https?:|mailto:)/i.test(url)) await shell.openExternal(url)
   })
 
   ipcMain.handle(
     'print:paper',
-    (event) => new Promise<void>((resolve) => event.sender.print({ printBackground: true }, () => resolve()))
+    (event) => unzoomed(event.sender, () => new Promise<void>((resolve) => event.sender.print({ printBackground: true }, () => resolve())))
   )
 
   // Die Druckvorschau ist genau das PDF, das auch gedruckt würde
-  ipcMain.handle('print:preview', (event) =>
-    event.sender.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true })
-  )
+  ipcMain.handle('print:preview', (event) => toPdf(event.sender))
 
   const exportTypes = {
     txt: { name: 'Textdatei', extension: 'txt' },
@@ -71,7 +91,7 @@ export function registerExtraHandlers(): void {
     const type = exportTypes[kind]
     if (!type || typeof data !== 'string' || data.length > 50_000_000) return null
     const result = await dialog.showSaveDialog(windowOf(event), {
-      filters: [{ name: type.name, extensions: [type.extension] }],
+      filters: [{ name: tr(type.name), extensions: [type.extension] }],
       defaultPath: join(app.getPath('documents'), `${String(name).slice(0, 100)}.${type.extension}`)
     })
     if (result.canceled || !result.filePath) return null
@@ -86,7 +106,7 @@ export function registerExtraHandlers(): void {
     })
     if (result.canceled || !result.filePath) return
 
-    const data = await event.sender.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true })
+    const data = await toPdf(event.sender)
     await writeFile(result.filePath, data)
     await shell.openPath(result.filePath)
   })

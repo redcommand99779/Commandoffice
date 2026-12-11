@@ -1,4 +1,5 @@
 import Logo, { programs } from './Logo'
+import { showSettings } from './settings'
 import { fileName } from './useDocument'
 import { useRecentFiles } from './useRecentFiles'
 
@@ -24,7 +25,7 @@ export default function StartPage({ onWord, onNew, onOpen }: Props) {
           <strong>{programs.script.name}</strong>
           <span className="tile-text">{programs.script.text}</span>
         </button>
-        {(['matrix', 'deck'] as const).map((id) => (
+        {(['matrix', 'deck', 'ide'] as const).map((id) => (
           <button key={id} className="tile" disabled>
             <Logo program={id} />
             <strong>{programs[id].name}</strong>
@@ -36,6 +37,7 @@ export default function StartPage({ onWord, onNew, onOpen }: Props) {
       <div className="start-actions">
         <button onClick={onNew}>Neues Dokument</button>
         <button onClick={() => onOpen()}>Datei öffnen…</button>
+        <button onClick={() => showSettings()}>Einstellungen</button>
       </div>
 
       {recent.length > 0 && (

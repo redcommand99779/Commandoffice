@@ -2,9 +2,10 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { tr, unsavedQuestion } from './language'
 
 const FORMAT = 'commandoffice-document'
-const filters = [{ name: 'Commandoffice-Dokument', extensions: ['codoc'] }]
+const filters = () => [{ name: tr('Commandoffice-Dokument'), extensions: ['codoc'] }]
 
 // Die Oberfläche darf nur Dateien lesen und überschreiben, die du selbst gewählt hast.
 const allowed = new Set<string>()
@@ -56,7 +57,7 @@ export function registerFileHandlers(): void {
   const windowOf = (event: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender)!
 
   ipcMain.handle('file:pick', async (event) => {
-    const result = await dialog.showOpenDialog(windowOf(event), { filters, properties: ['openFile'] })
+    const result = await dialog.showOpenDialog(windowOf(event), { filters: filters(), properties: ['openFile'] })
     if (result.canceled) return null
     allowed.add(result.filePaths[0])
     return result.filePaths[0]
@@ -76,7 +77,7 @@ export function registerFileHandlers(): void {
     let target = !saveAs && path && allowed.has(path) ? path : null
     if (!target) {
       const result = await dialog.showSaveDialog(windowOf(event), {
-        filters,
+        filters: filters(),
         defaultPath: path ?? join(app.getPath('documents'), 'Dokument.codoc')
       })
       if (result.canceled || !result.filePath) return null
@@ -135,8 +136,8 @@ export function registerFileHandlers(): void {
   ipcMain.handle('dialog:unsaved', async (event, name: string) => {
     const { response } = await dialog.showMessageBox(windowOf(event), {
       type: 'warning',
-      message: `Möchtest du die Änderungen an „${name}“ speichern?`,
-      buttons: ['Speichern', 'Nicht speichern', 'Abbrechen'],
+      message: unsavedQuestion(name),
+      buttons: [tr('Speichern'), tr('Nicht speichern'), tr('Abbrechen')],
       defaultId: 0,
       cancelId: 2,
       noLink: true

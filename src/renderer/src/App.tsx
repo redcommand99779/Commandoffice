@@ -1,6 +1,8 @@
 import { useEditor } from '@tiptap/react'
 import { useEffect, useState } from 'react'
 import { extensions } from './editor'
+import { getSettings, useSettingsOpen } from './settings'
+import SettingsDialog from './SettingsDialog'
 import StartPage from './StartPage'
 import { useDocument } from './useDocument'
 import WordView from './WordView'
@@ -12,6 +14,7 @@ export default function App() {
   // Der Editor lebt hier, damit der Text beim Wechsel zur Startseite erhalten bleibt
   const editor = useEditor({ extensions })
   const file = useDocument(editor)
+  const settingsOpen = useSettingsOpen()
 
   async function showWordAfter(action: Promise<boolean>) {
     if (await action) setView('word')
@@ -23,7 +26,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    void showWordAfter(file.restoreDraft())
+    void file.restoreDraft().then((restored) => (restored || getSettings().start === 'document') && setView('word'))
   }, [])
 
   useEffect(() => {
@@ -33,6 +36,7 @@ export default function App() {
   // Tastenkürzel. AltGr meldet sich als Strg+Alt und darf nichts auslösen.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (settingsOpen) return
       const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey
       const key = event.key.toLowerCase()
 
@@ -57,6 +61,7 @@ export default function App() {
         onBack={() => setView('start')}
         {...actions}
       />
+      {settingsOpen && <SettingsDialog file={file} />}
     </>
   )
 }

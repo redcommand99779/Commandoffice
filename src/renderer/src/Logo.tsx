@@ -1,12 +1,13 @@
 import { useId } from 'react'
 
-export type Program = 'script' | 'matrix' | 'deck' | 'app'
+export type Program = 'script' | 'matrix' | 'deck' | 'ide' | 'app'
 
-// Eigene Namen und Logos. Alle teilen den Farbverlauf von Neonpink zu Hellblau.
+// Eigene Namen und Logos. Alle teilen den Farbverlauf aus den Einstellungen.
 export const programs: Record<Exclude<Program, 'app'>, { name: string; text: string }> = {
   script: { name: 'Script', text: 'Texte und Briefe schreiben' },
   matrix: { name: 'Matrix', text: 'Tabellen und Berechnungen' },
-  deck: { name: 'Deck', text: 'Präsentationen und Folien' }
+  deck: { name: 'Deck', text: 'Präsentationen und Folien' },
+  ide: { name: 'IDE', text: 'Programmieren' }
 }
 
 /** Das Zeichen im Logo auf einer Fläche von 64 × 64, weiß auf dem Farbverlauf */
@@ -54,7 +55,18 @@ function Glyph({ program, accent }: { program: Program; accent: string }) {
       <>
         <rect x="21" y="13" width="31" height="22" rx="4.5" fill="#fff" opacity="0.5" />
         <rect x="12" y="22" width="36" height="28" rx="4.5" fill="#fff" />
-        <path d="M26 29.5v13l11-6.5z" fill={accent} />
+        <path d="M26 29.5v13l11-6.5z" style={{ fill: accent }} />
+      </>
+    )
+  }
+
+  if (program === 'ide') {
+    // Spitze Klammern mit Schrägstrich, wie in Quelltext
+    return (
+      <>
+        <polyline points="22,20 11,32 22,44" {...white} strokeLinejoin="round" />
+        <polyline points="42,20 53,32 42,44" {...white} strokeLinejoin="round" />
+        <line x1="36" y1="17" x2="28" y2="47" {...white} />
       </>
     )
   }
@@ -71,13 +83,13 @@ function Glyph({ program, accent }: { program: Program; accent: string }) {
 /** Eigenes Logo: abgerundetes Quadrat im Farbverlauf mit weißem Zeichen */
 export default function Logo({ program, size = 56 }: { program: Program; size?: number }) {
   const id = useId()
-  const angle = { script: [0, 0, 1, 1], matrix: [1, 0, 0, 1], deck: [0, 1, 1, 0], app: [0, 0, 1, 1] }[program]
+  const angle = { script: [0, 0, 1, 1], matrix: [1, 0, 0, 1], deck: [0, 1, 1, 0], ide: [1, 1, 0, 0], app: [0, 0, 1, 1] }[program]
   return (
     <svg className="logo" width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={program === 'app' ? 'Commandoffice' : programs[program].name}>
       <defs>
         <linearGradient id={`${id}-g`} x1={angle[0]} y1={angle[1]} x2={angle[2]} y2={angle[3]}>
-          <stop offset="0" stopColor="#ff2ec9" />
-          <stop offset="1" stopColor="#72aef5" />
+          <stop offset="0" style={{ stopColor: 'var(--pink)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--blue)' }} />
         </linearGradient>
         <linearGradient id={`${id}-s`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity="0.28" />
@@ -86,7 +98,7 @@ export default function Logo({ program, size = 56 }: { program: Program; size?: 
       </defs>
       <rect width="64" height="64" rx="15" fill={`url(#${id}-g)`} />
       <rect width="64" height="64" rx="15" fill={`url(#${id}-s)`} />
-      <Glyph program={program} accent="#e020b4" />
+      <Glyph program={program} accent="color-mix(in srgb, var(--pink) 88%, #000)" />
     </svg>
   )
 }

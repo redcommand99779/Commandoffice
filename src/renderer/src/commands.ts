@@ -44,6 +44,8 @@ import { borderWidths, deleteImage, layouts, replaceImage, resetImageSize, resiz
 import { flip, turn } from './imageEdit'
 import { geometry, marginSets, paperSizes, type MarginSet, type PaperSize } from './pageSettings'
 import type { Theme } from './theme'
+import { getSettings, showSettings } from './settings'
+import { english } from './translate'
 import type { DocumentActions } from './useDocument'
 import type { Mode } from './ViewRibbon'
 
@@ -113,6 +115,7 @@ export function buildCommands(c: CommandContext): Command[] {
   add('Datei', 'Speichern unter…', () => void file.saveDocument(true), { shortcut: 'F12', keywords: 'kopie' })
   add('Datei', 'Drucken…', c.onPrint, { shortcut: 'Strg+P', keywords: 'drucker papier' })
   add('Datei', 'Als PDF speichern…', c.onPdf, { keywords: 'exportieren pdf' })
+  add('Datei', 'Einstellungen', () => showSettings(), { keywords: 'sprache farben design aussehen optionen settings' })
   toggle('Datei:autosave', file.autoSave ? 'Automatisch speichern ausschalten' : 'Automatisch speichern einschalten', () => file.setAutoSave(!file.autoSave), { keywords: 'autosave' })
 
   // Bearbeiten
@@ -359,10 +362,12 @@ export function searchCommands(commands: Command[], query: string, limit = 8): C
 
   const scored: { command: Command; score: number; order: number }[] = []
   commands.forEach((command, order) => {
-    const text = `${command.label} ${command.group} ${command.keywords ?? ''}`
+    // Bei englischer Oberfläche findet man Befehle auch unter ihrem englischen Namen
+    const translated = getSettings().language === 'en' ? english(command.label) : command.label
+    const text = `${command.label} ${translated} ${command.group} ${command.keywords ?? ''}`
     const a = ` ${spelledOut(text)}`
     const b = ` ${stripped(text)}`
-    const label = ` ${spelledOut(command.label)}`
+    const label = ` ${spelledOut(translated)} ${spelledOut(command.label)}`
     let score = 0
     for (const token of tokens) {
       const ta = spelledOut(token)
@@ -372,7 +377,7 @@ export function searchCommands(commands: Command[], query: string, limit = 8): C
       else if (a.includes(` ${ta}`) || b.includes(` ${tb}`)) score += 2
       else score += 1
     }
-    if (spelledOut(command.label).startsWith(spelledOut(tokens[0]))) score += 2
+    if (spelledOut(translated).startsWith(spelledOut(tokens[0]))) score += 2
     scored.push({ command, score, order })
   })
 

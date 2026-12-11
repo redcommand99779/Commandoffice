@@ -125,8 +125,8 @@ export function normalizePage(value: unknown): PageSettings {
 }
 
 /** Hat niemand etwas an der Seite eingestellt? Die Reihenfolge der Werte spielt keine Rolle. */
-export const isDefaultPage = (page: PageSettings, standard: Design = defaultDesign) =>
-  (Object.keys(defaultPage) as (keyof PageSettings)[]).every((key) => JSON.stringify(page[key]) === JSON.stringify(key === 'design' ? standard : defaultPage[key]))
+export const isDefaultPage = (page: PageSettings, base: PageSettings = defaultPage) =>
+  (Object.keys(defaultPage) as (keyof PageSettings)[]).every((key) => JSON.stringify(page[key]) === JSON.stringify(base[key]))
 
 const MM = 96 / 25.4
 const GAP = 24

@@ -1,4 +1,4 @@
-import { ArrowLeft20Regular, ArrowRedo20Regular, ArrowUndo20Regular, Save20Regular } from '@fluentui/react-icons'
+import { ArrowLeft20Regular, ArrowRedo20Regular, ArrowUndo20Regular, Save20Regular, Settings20Regular } from '@fluentui/react-icons'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import CommandSearch from './CommandSearch'
@@ -34,6 +34,7 @@ import Sheet, { type PartName } from './Sheet'
 import StatusBar from './StatusBar'
 import StylePanel from './StylePanel'
 import { useTheme } from './theme'
+import { getSettings, ribbonTabs, showSettings, updateSettings, useSettings } from './settings'
 import { Button } from './ui'
 import { fileName, type DocumentActions } from './useDocument'
 import ReferencesRibbon from './ReferencesRibbon'
@@ -57,7 +58,6 @@ import WordCountPanel from './WordCountPanel'
 import ViewRibbon, { type Mode } from './ViewRibbon'
 import { clampZoom } from './zoom'
 
-const baseTabs = ['Datei', 'Start', 'Einfügen', 'Zeichnen', 'Entwurf', 'Layout', 'Referenzen', 'Sendungen', 'Überprüfen', 'Ansicht', 'Entwicklertools', 'Hilfe']
 // Erscheinen nur, solange ein Bild ausgewählt ist oder die Schreibmarke in einer Tabelle steht
 const imageTab = 'Bildformat'
 const shapeTab = 'Formformat'
@@ -89,7 +89,7 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
   const [markup, setMarkup] = useState<Markup>('all')
   const [view, setView] = useState<ViewKind>('page')
   const [hideInk, setHideInk] = useState(false)
-  useEffect(() => void window.api.setSpellLanguage(localStorage.getItem('spell.language') ?? 'de-DE'), [])
+  const { spellcheck, hiddenTabs } = useSettings()
   const [ink, setInk] = useState<InkState>({ tool: 'select', pen: standardPens[0], ruler: false, shapes: false, replay: 0 })
   // Außerhalb des Reiters „Zeichnen“ gehört die Maus wieder dem Text
   useEffect(() => {
@@ -101,12 +101,12 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
   const [part, setPart] = useState<PartName>('header')
   const [section, setSection] = useState(0)
   const [pages, setPages] = useState(1)
-  const [showMarks, setShowMarks] = useState(false)
+  const [showMarks, setShowMarks] = useState(() => getSettings().marks)
 
   // Ansicht
-  const [zoom, setZoomState] = useState(100)
+  const [zoom, setZoomState] = useState(() => getSettings().zoom)
   const [mode, setMode] = useState<Mode>('edit')
-  const [ruler, setRuler] = useState(false)
+  const [ruler, setRuler] = useState(() => getSettings().ruler)
   const [grid, setGrid] = useState(false)
   // Hilfslinien um Zellen ohne Rahmen, wird nicht mitgedruckt
   const [tableGrid, setTableGrid] = useState(false)
@@ -115,7 +115,7 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
   const [theme, setTheme] = useTheme()
   const workspace = useRef<HTMLDivElement>(null)
   const rulerRow = useRef<HTMLDivElement>(null)
-  const lastZoom = useRef(100)
+  const lastZoom = useRef(zoom)
   const setZoom = (value: number) => setZoomState(clampZoom(value))
 
   // Strg+Mausrad zoomt wie in Word in 10er-Schritten
@@ -195,7 +195,8 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
       inTable: editor.isActive('table')
     })
   })
-  const tabs = [...baseTabs, ...(imageSelected ? [imageTab] : []), ...(inShape ? [shapeTab] : []), ...(inTable ? tableTabs : [])]
+  // Ausgeblendete Reiter erscheinen nur, wenn die Befehlssuche sie gerade geöffnet hat
+  const tabs = [...ribbonTabs.filter((name) => name === tab || !hiddenTabs.includes(name)), ...(imageSelected ? [imageTab] : []), ...(inShape ? [shapeTab] : []), ...(inTable ? tableTabs : [])]
   // Ohne ausgewähltes Bild oder ohne Tabelle gibt es den jeweiligen Reiter nicht mehr
   useEffect(() => {
     if ((!imageSelected && tab === imageTab) || (!inShape && tab === shapeTab) || (!inTable && tableTabs.includes(tab))) setTabOnly('Start')
@@ -253,9 +254,8 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
 
   const customStyles = useCustomStyles()
   const speech = useSpeech(editor)
-  const [spellcheck, setSpellcheck] = useState(() => localStorage.getItem('spellcheck') !== 'off')
+  const setSpellcheck = (on: boolean) => updateSettings({ spellcheck: on })
   useEffect(() => {
-    localStorage.setItem('spellcheck', spellcheck ? 'on' : 'off')
     editor.setOptions({ editorProps: { attributes: { spellcheck: String(spellcheck) } } })
   }, [editor, spellcheck])
   useEffect(() => setHyphenation(editor, file.page.hyphenate), [editor, file.page.hyphenate])
@@ -321,7 +321,7 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
           <Button title="Wiederholen (Strg+Y)" icon={<ArrowRedo20Regular />} disabled={!canRedo} onClick={() => editor.chain().focus().redo().run()} />
         </div>
         <Logo program="script" size={24} />
-        <span className="doc-title" title={file.path ?? undefined}>
+        <span className="doc-title" title={file.path ?? undefined} data-keep={file.path ? true : undefined}>
           {fileName(file.path)} – Commandoffice Script
         </span>
         <CommandSearch commands={commands} inputRef={searchBox} onDone={() => editor.commands.focus()} />
@@ -330,6 +330,9 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
           Automatisch speichern
           <input type="checkbox" role="switch" checked={file.autoSave} onChange={(e) => file.setAutoSave(e.target.checked)} />
         </label>
+        <div className="quick">
+          <Button title="Einstellungen" icon={<Settings20Regular />} onClick={() => showSettings()} />
+        </div>
       </header>
 
       <div className="tabbar">

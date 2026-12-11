@@ -9,7 +9,7 @@ import {
   Print24Regular,
   Save24Regular,
   SaveEdit24Regular,
-  Share24Regular,
+  Settings24Regular, Share24Regular,
   TextDescription24Regular,
   Globe24Regular
 } from '@fluentui/react-icons'
@@ -20,6 +20,7 @@ import { paperSizes } from './pageSettings'
 import { footnotes } from './footnotes'
 import { fileName, type DocumentActions } from './useDocument'
 import { useRecentFiles } from './useRecentFiles'
+import { showSettings } from './settings'
 
 export type FilePage = 'info' | 'new' | 'open' | 'print' | 'export'
 
@@ -90,6 +91,10 @@ export default function FileView(props: Props) {
         {nav('print', 'Drucken', <Print24Regular />)}
         {nav('export', 'Exportieren', <Share24Regular />)}
         <hr />
+        <button type="button" className="bs-item" onClick={() => showSettings()}>
+          <Settings24Regular />
+          Einstellungen
+        </button>
         <button type="button" className="bs-item" onClick={props.onHome}>
           <Home24Regular />
           Zur Startseite

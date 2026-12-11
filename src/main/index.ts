@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu } from 'electron'
 import { join } from 'node:path'
 import { registerExtraHandlers } from './extras'
 import { registerFileHandlers } from './files'
+import { installUpdate, registerUpdates, restartForUpdate } from './update'
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -27,8 +28,9 @@ function createWindow(): void {
   // Das Rechtsklick-Menü zeichnet die Oberfläche selbst. Sie bekommt Ort und Rechtschreibvorschläge von hier.
   window.webContents.on('context-menu', (_event, params) =>
     window.webContents.send('context-menu', {
-      x: params.x,
-      y: params.y,
+      // Bei vergrößerter Oberfläche zählt die Seite in größeren Pixeln
+      x: params.x / window.webContents.getZoomFactor(),
+      y: params.y / window.webContents.getZoomFactor(),
       word: params.misspelledWord,
       suggestions: params.dictionarySuggestions
     })
@@ -36,7 +38,10 @@ function createWindow(): void {
 
   // Die App zeigt nur ihre eigene Oberfläche: keine neuen Fenster, keine Weiterleitungen.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Dieselbe Seite neu laden bleibt erlaubt: Der Entwicklungsserver tut das beim ersten Start.
+  window.webContents.on('will-navigate', (event) => {
+    if (event.url !== window.webContents.getURL()) event.preventDefault()
+  })
 
   // Bei ungespeicherten Änderungen fragt die Oberfläche nach, bevor das Fenster schließt
   let dirty = false
@@ -54,6 +59,10 @@ function createWindow(): void {
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) {
+    // Beim Entwickeln stehen Fehler aus dem Fenster auch im Terminal
+    window.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+      if (level === 'error') console.log(`Fehler im Fenster: ${message} (${sourceId}:${lineNumber})`)
+    })
     window.loadURL(devUrl)
   } else {
     window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
@@ -75,7 +84,8 @@ if (!app.requestSingleInstanceLock()) {
     registerFileHandlers()
     registerExtraHandlers()
     createWindow()
+    registerUpdates()
   })
 }
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => (restartForUpdate() ? installUpdate() : app.quit()))

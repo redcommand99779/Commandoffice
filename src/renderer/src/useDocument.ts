@@ -3,9 +3,10 @@ import { EditorState } from '@tiptap/pm/state'
 import { useEffect, useRef, useState } from 'react'
 import { standardDesign } from './design'
 import { defaultPage, isDefaultPage, normalizePage, type PageSettings } from './pageSettings'
+import { getSettings, useSettings } from './settings'
 
-/** Die Einstellungen eines neuen Dokuments, mit dem als Standard festgelegten Design */
-const newPage = (): PageSettings => ({ ...defaultPage, design: standardDesign() })
+/** Die Einstellungen eines neuen Dokuments, wie in den Einstellungen festgelegt */
+const newPage = (): PageSettings => ({ ...defaultPage, size: getSettings().paperSize, margins: getSettings().margins, design: standardDesign() })
 
 const emptyDocument = { type: 'doc', content: [{ type: 'paragraph' }] }
 const SAVE_DELAY = 1500
@@ -34,7 +35,7 @@ export function useDocument(editor: Editor) {
   const doc = ref.current
 
   const isDirty = () =>
-    doc.changes !== doc.savedChanges && !(doc.path === null && editor.isEmpty && !Object.values(editor.state.doc.attrs).some(Boolean) && isDefaultPage(doc.page, standardDesign()))
+    doc.changes !== doc.savedChanges && !(doc.path === null && editor.isEmpty && !Object.values(editor.state.doc.attrs).some(Boolean) && isDefaultPage(doc.page, newPage()))
 
   const snapshot = () => ({ content: editor.getJSON(), page: doc.page })
 
@@ -169,7 +170,10 @@ export function useDocument(editor: Editor) {
 
   const closeApp = () =>
     exclusive(async () => {
-      if (!(await mayLeave())) return false
+      if (!(await mayLeave())) {
+        window.api.keepWindow()
+        return false
+      }
       await window.api.deleteDraft()
       window.api.closeWindow()
       return true
@@ -216,6 +220,14 @@ export function useDocument(editor: Editor) {
       stopListening()
     }
   })
+
+  // Ein noch unberührtes neues Dokument übernimmt geänderte Vorgaben sofort
+  const settings = useSettings()
+  useEffect(() => {
+    if (doc.path || doc.changes) return
+    doc.page = newPage()
+    refresh()
+  }, [settings])
 
   return { ...info, autoSave, setAutoSave, setPage, newDocument, openDocument, createDocument, saveDocument, restoreDraft }
 }
