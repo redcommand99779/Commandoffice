@@ -16,6 +16,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - run: npx electron-builder --win --publish always
+      - run: npx electron-builder --win --publish never
+      # Ein einziger Befehl legt die Veröffentlichung mit allen Dateien an.
+      # electron-builder lädt gleichzeitig hoch und legt dabei manchmal zwei an.
+      - run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/*.exe, dist/*.blockmap, dist/latest.yml) --title $env:GITHUB_REF_NAME --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
