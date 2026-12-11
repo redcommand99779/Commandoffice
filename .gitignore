@@ -1,0 +1,11 @@
+node_modules/
+out/
+dist/
+
+# Referenzfotos aus Microsoft Office, nur lokal
+word-fotos/
+excel-fotos/
+powerpoint-fotos/
+
+# Tests, nur lokal
+tests/
