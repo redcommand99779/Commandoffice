@@ -29,7 +29,7 @@ export default function ReviewRibbon({ editor, commentsOpen, onComments, onCount
       <Group label="Dokumentprüfung">
         <div className="rows">
           <Button title="Wörter, Zeichen und Absätze zählen" icon={<TextWordCountRegular />} label="Wörter zählen" onClick={onCount} />
-          <Check label="Rechtschreibung prüfen" checked={spellcheck} onChange={onSpellcheck} />
+          <Check label="Rechtschreibung" checked={spellcheck} onChange={onSpellcheck} />
         </div>
       </Group>
 

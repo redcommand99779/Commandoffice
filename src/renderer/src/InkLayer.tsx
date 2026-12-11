@@ -122,7 +122,6 @@ export default function InkLayer({ editor, ink, pages, page }: Props) {
             key={p}
             className={`ink-page tool-${ink.tool}`}
             style={{ top: p * page.pitch, width: page.width, height: page.height, '--ink-page': p } as CSSProperties}
-            viewBox={`0 0 ${page.width} ${page.height}`}
             onPointerDown={start(p)}
           >
             {here.map(({ s, i }) => {

@@ -183,6 +183,16 @@ function marginBoxes(page: PageSettings, text: SectionText, numbered: boolean): 
     .join('\n')
 }
 
+/** Der Seitenrahmen liegt 10 mm vom Blattrand; der Rest des Rands wird zum Abstand zwischen Rahmen und Text. */
+function pageFrame(page: PageSettings, set: { v: number; h: number }): string {
+  if (page.border === 'none') return `margin: ${set.v}mm ${set.h}mm;`
+  const edge = 10
+  const width = page.border === 'thick' || page.border === 'double' ? 5 : 1.5
+  const line = page.border === 'double' ? 'double' : page.border === 'dashed' ? 'dashed' : 'solid'
+  const gap = (mm: number) => `calc(${mm - edge}mm - ${width}px)`
+  return `margin: ${edge}mm; border: ${width}px ${line} ${page.borderColor}; padding: ${gap(set.v)} ${gap(set.h)};`
+}
+
 /** CSS für Kopf- und Fußzeile beim Drucken: Der Browser setzt Texte und Seitenzahlen in die Seitenränder. */
 export function printCss(page: PageSettings, sections: SectionText[] = [{ header: page.header, footer: page.footer }]): string {
   const set = marginSets[page.margins]
@@ -190,7 +200,7 @@ export function printCss(page: PageSettings, sections: SectionText[] = [{ header
   const [w, h] = paperSizes[page.size].mm
   const size = page.size === 'DL' ? (page.landscape ? `${h}mm ${w}mm` : `${w}mm ${h}mm`) : `${page.size} ${page.landscape ? 'landscape' : 'portrait'}`
   const even = { header: page.evenHeader, footer: page.evenFooter }
-  const rules = [`@page { size: ${size}; margin: ${set.v}mm ${set.h}mm; ${marginBoxes(page, sections[0], true)} }`]
+  const rules = [`@page { size: ${size}; ${pageFrame(page, set)} ${marginBoxes(page, sections[0], true)} }`]
   if (page.oddEven) rules.push(`@page :left { ${marginBoxes(page, even, true)} }`)
   if (page.firstDifferent) rules.push(`@page :first { ${marginBoxes(page, { header: page.firstHeader, footer: page.firstFooter }, false)} }`)
   // Ab jedem Abschnittsumbruch gilt eine eigene Seitenart

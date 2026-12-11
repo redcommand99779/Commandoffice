@@ -98,7 +98,6 @@ export default function Sheet({ editor, page, pages, onPages, onEdit, zoom, grid
           {Array.from({ length: pages }, (_, i) => (
             <div key={i} className="page-border" data-border-style={page.border} style={{ top: i * g.pitch + 24, height: g.height - 48, borderColor: page.borderColor }} aria-hidden="true" />
           ))}
-          <div className="print-border" data-border-style={page.border} style={{ borderColor: page.borderColor }} aria-hidden="true" />
         </>
       )}
       {page.watermark &&

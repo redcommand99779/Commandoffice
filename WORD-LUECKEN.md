@@ -43,13 +43,15 @@ Diese Dinge brauchen Microsofts Dienste, das Internet oder sehr viel eigene Tech
 - **Bearbeitung einschränken** hat kein Passwort.
 - **Etiketten** werden als Tabelle gesetzt, nicht auf ein bestimmtes Etikettenblatt vermessen.
 - **Format und Ränder** gelten fürs ganze Dokument, nicht je Abschnitt.
-- **Schmales Fenster:** Einfügen, Referenzen und Überprüfen passen bei der Startgröße nicht ganz hinein. Dann mit dem Mausrad über dem Menüband seitlich rollen.
+- **Schmales Fenster:** Wird das Fenster kleiner als beim Start, rollt man mit dem Mausrad über dem Menüband seitlich.
+- **Seitenfarbe** wird wie in Word nicht mitgedruckt.
+- **Zeichnungen und Formen im Seitenrand** können beim Drucken abgeschnitten werden.
+- **Gedruckter Seitenrahmen:** Kopf- und Fußzeile stehen außerhalb des Rahmens, ein Schatten wird nicht gedruckt.
 - **Druckvorschau und PDF** brauchen auf diesem PC rund 3 Sekunden.
 - **Zeilennummern** erscheinen nur am Bildschirm, nicht im Druck.
 
 ## Noch ohne Test
 
-- Vergleichen, Barrierefreiheit, Sprache der Rechtschreibung
-- Umschläge, Etiketten, Empfängerliste aus einer CSV-Datei
-- Dokumentvorlagen, Schnellbausteine, Literaturverzeichnis, Index
-- Wie die neuen Dinge gedruckt aussehen (Zeichnungen, Seitenrahmen, Formularfelder)
+- Ausdruck auf echtem Papier (geprüft ist das PDF)
+- Ausdruck mehrseitiger Dokumente mit Zeichnungen
+- Plastischer Reader, Gliederung, Übungsdokument

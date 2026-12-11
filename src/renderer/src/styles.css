@@ -3237,55 +3237,26 @@ body.show-marks .tiptap .bookmark::before {
   pointer-events: none;
 }
 
-.print-border {
-  display: none;
-}
-
-:is(.page-border, .print-border)[data-border-style='thick'] {
+.page-border[data-border-style='thick'] {
   border-width: 5px;
 }
 
-:is(.page-border, .print-border)[data-border-style='double'] {
+.page-border[data-border-style='double'] {
   border-style: double;
   border-width: 5px;
 }
 
-:is(.page-border, .print-border)[data-border-style='dashed'] {
+.page-border[data-border-style='dashed'] {
   border-style: dashed;
 }
 
-:is(.page-border, .print-border)[data-border-style='shadow'] {
+.page-border[data-border-style='shadow'] {
   box-shadow: 5px 5px 0 rgb(0 0 0 / 0.25);
 }
 
 @media print {
   .page-border {
     display: none;
-  }
-
-  /* Fest positioniert erscheint der Rahmen auf jeder gedruckten Seite */
-  .print-border {
-    display: block;
-    position: fixed;
-    inset: -4mm -5mm;
-    border-style: solid;
-    border-width: 1.5px;
-    pointer-events: none;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  :is(.print-border)[data-border-style='thick'] {
-    border-width: 5px;
-  }
-
-  :is(.print-border)[data-border-style='double'] {
-    border-style: double;
-    border-width: 5px;
-  }
-
-  :is(.print-border)[data-border-style='dashed'] {
-    border-style: dashed;
   }
 }
 
@@ -3443,15 +3414,22 @@ body.show-marks .tiptap .bookmark::before {
 }
 
 @media print {
+  /* Die Fläche darf nicht breiter als der Textbereich sein, sonst verkleinert der Druck die ganze Seite */
   .ink-page {
-    top: calc(var(--ink-page) * (var(--page-h) - 2 * var(--margin-top)) - var(--margin-top)) !important;
-    left: calc(-1 * var(--margin-x)) !important;
+    top: calc(var(--ink-page) * (var(--page-h) - 2 * var(--margin-top))) !important;
+    left: 0 !important;
+    width: calc(var(--page-w) - 2 * var(--margin-x)) !important;
+    height: calc(var(--page-h) - 2 * var(--margin-top) - 2px) !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
 
   .ink-page:empty {
     display: none;
+  }
+
+  .ink-page > * {
+    transform: translate(calc(-1 * var(--margin-x)), calc(-1 * var(--margin-top)));
   }
 }
 
@@ -4032,4 +4010,26 @@ body.show-marks .index-mark::after {
   width: 20px;
   height: 20px;
   flex: none;
+}
+
+@media print {
+  /* Die Knöpfe neben den Reitern gehören nicht aufs Blatt */
+  .tabbar {
+    display: none !important;
+  }
+
+  .control input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+@media (max-width: 1300px) {
+  .ribbon .rows.grid {
+    column-gap: 0;
+  }
+
+  .ribbon .rows .tool.labeled:not(.big) {
+    padding-left: 3px;
+    padding-right: 3px;
+  }
 }

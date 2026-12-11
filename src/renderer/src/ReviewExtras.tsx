@@ -70,9 +70,8 @@ export default function ReviewExtras({ editor, page, markup, onMarkup, hideInk, 
       </Group>
 
       <Group label="Nachverfolgung">
-        <Button title="Änderungen nachverfolgen" big icon={<EditRegular />} label="Nachverfolgen" active={on} disabled={lock !== 'none'} onClick={() => setTracking(editor, !on)} />
-        <label className="field narrow">
-          Anzeige
+        <Rows>
+          <Button title="Änderungen nachverfolgen" icon={<EditRegular />} label="Nachverfolgen" active={on} disabled={lock !== 'none'} onClick={() => setTracking(editor, !on)} />
           <select aria-label="Markup anzeigen" value={markup} onChange={(e) => onMarkup(e.target.value as Markup)}>
             {Object.entries(markups).map(([key, name]) => (
               <option key={key} value={key}>
@@ -80,7 +79,7 @@ export default function ReviewExtras({ editor, page, markup, onMarkup, hideInk, 
               </option>
             ))}
           </select>
-        </label>
+        </Rows>
       </Group>
 
       <Group label="Änderungen">

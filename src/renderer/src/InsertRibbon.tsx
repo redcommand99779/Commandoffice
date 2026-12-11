@@ -90,22 +90,24 @@ export default function InsertRibbon(props: Props) {
       </Group>
 
       <Group label="Formen">
-        <Menu trigger={(open, toggle) => <Button title="Formen" big icon={<ShapesRegular />} label="Formen ▾" active={open} onClick={toggle} />}>
-          {(close) => (
-            <>
-              {(Object.keys(shapeKinds) as ShapeKind[])
-                .filter((kind) => kind !== 'textbox')
-                .map((kind) => (
-                  <MenuItem key={kind} label={shapeKinds[kind]} onClick={() => (close(), insertShape(editor, kind))} />
+        <Rows>
+          <Menu trigger={(open, toggle) => <Button title="Formen" icon={<ShapesRegular />} label="Formen ▾" active={open} onClick={toggle} />}>
+            {(close) => (
+              <>
+                {(Object.keys(shapeKinds) as ShapeKind[])
+                  .filter((kind) => kind !== 'textbox')
+                  .map((kind) => (
+                    <MenuItem key={kind} label={shapeKinds[kind]} onClick={() => (close(), insertShape(editor, kind))} />
+                  ))}
+                <div className="menu-separator" />
+                {(Object.keys(lineKinds) as LineKind[]).map((kind) => (
+                  <MenuItem key={kind} label={lineKinds[kind]} onClick={() => (close(), insertShape(editor, kind))} />
                 ))}
-              <div className="menu-separator" />
-              {(Object.keys(lineKinds) as LineKind[]).map((kind) => (
-                <MenuItem key={kind} label={lineKinds[kind]} onClick={() => (close(), insertShape(editor, kind))} />
-              ))}
-            </>
-          )}
-        </Menu>
-        <Button title="Textfeld einfügen" big icon={<TextboxRegular />} label="Textfeld" onClick={() => insertShape(editor, 'textbox')} />
+              </>
+            )}
+          </Menu>
+          <Button title="Textfeld einfügen" icon={<TextboxRegular />} label="Textfeld" onClick={() => insertShape(editor, 'textbox')} />
+        </Rows>
       </Group>
 
       <Group label="Tabellen">
