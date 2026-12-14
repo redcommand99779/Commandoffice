@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { tr, unsavedQuestion } from './language'
 
 const FORMAT = 'commandoffice-document'
@@ -53,6 +53,20 @@ async function addRecent(path: string): Promise<void> {
   await writeSafe(recentPath(), JSON.stringify(list.slice(0, 8)))
 }
 
+// Eine per Doppelklick gewählte Datei wartet hier, bis die Oberfläche sie abholt
+let requested: string | null = null
+
+/** Sucht im Programmaufruf nach einem Dokument, das Windows zum Öffnen übergeben hat */
+export function requestOpen(argv: string[], directory: string): void {
+  const file = argv.slice(1).find((arg) => !arg.startsWith('-') && /\.codoc$/i.test(arg))
+  if (!file) return
+  const path = resolve(directory, file)
+  if (!existsSync(path)) return
+  requested = path
+  allowed.add(path)
+  BrowserWindow.getAllWindows()[0]?.webContents.send('file:open-requested')
+}
+
 export function registerFileHandlers(): void {
   const windowOf = (event: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender)!
 
@@ -61,6 +75,12 @@ export function registerFileHandlers(): void {
     if (result.canceled) return null
     allowed.add(result.filePaths[0])
     return result.filePaths[0]
+  })
+
+  ipcMain.handle('file:open-request', () => {
+    const path = requested
+    requested = null
+    return path
   })
 
   ipcMain.handle('file:read', (_event, path: string) =>

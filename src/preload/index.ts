@@ -12,6 +12,12 @@ const api = {
   readFile: (path: string): Promise<StoredDocument> => ipcRenderer.invoke('file:read', path),
   saveFile: (path: string | null, doc: StoredDocument, saveAs: boolean): Promise<string | null> =>
     ipcRenderer.invoke('file:save', path, doc, saveAs),
+  takeOpenRequest: (): Promise<string | null> => ipcRenderer.invoke('file:open-request'),
+  onOpenRequest: (callback: () => void): (() => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('file:open-requested', listener)
+    return () => ipcRenderer.removeListener('file:open-requested', listener)
+  },
   recentFiles: (): Promise<string[]> => ipcRenderer.invoke('file:recent'),
   fileInfo: (path: string): Promise<{ size: number; modified: number } | null> => ipcRenderer.invoke('file:info', path),
   revealFile: (path: string): Promise<void> => ipcRenderer.invoke('file:reveal', path),

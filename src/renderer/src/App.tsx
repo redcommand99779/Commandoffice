@@ -1,7 +1,7 @@
 import { useEditor } from '@tiptap/react'
 import { useEffect, useState } from 'react'
 import { extensions } from './editor'
-import { getSettings, useSettingsOpen } from './settings'
+import { getSettings, showSettings, useSettingsOpen } from './settings'
 import SettingsDialog from './SettingsDialog'
 import StartPage from './StartPage'
 import { useDocument } from './useDocument'
@@ -25,8 +25,28 @@ export default function App() {
     onOpen: (path?: string) => void showWordAfter(file.openDocument(path))
   }
 
+  // Erst die Sicherungskopie, dann die doppelt angeklickte Datei: So geht nichts Ungespeichertes verloren
   useEffect(() => {
-    void file.restoreDraft().then((restored) => (restored || getSettings().start === 'document') && setView('word'))
+    let stopListening = () => {}
+    let closed = false
+
+    async function openRequested() {
+      const path = await window.api.takeOpenRequest()
+      if (!path) return
+      showSettings(false)
+      actions.onOpen(path)
+    }
+
+    void file.restoreDraft().then((restored) => {
+      if (restored || getSettings().start === 'document') setView('word')
+      if (closed) return
+      stopListening = window.api.onOpenRequest(() => void openRequested())
+      void openRequested()
+    })
+    return () => {
+      closed = true
+      stopListening()
+    }
   }, [])
 
   useEffect(() => {

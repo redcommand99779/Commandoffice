@@ -8,6 +8,8 @@ Die Programme heißen **Script** (Texte), **Matrix** (Tabellen), **Deck** (Folie
 
 Unter [Releases](https://github.com/redcommand99779/Commandoffice/releases) die Datei `Commandoffice-Setup-….exe` herunterladen und starten. Die App ist nicht signiert: Windows warnt deshalb („Der Computer wurde durch Windows geschützt“, dann **Weitere Informationen** > **Trotzdem ausführen**). Ist **Smart App Control** eingeschaltet, blockiert Windows sie ganz.
 
+Ein Doppelklick auf eine `.codoc`-Datei öffnet sie in der installierten App.
+
 Die installierte App sucht beim Start nach neuen Versionen, lädt sie im Hintergrund und fragt, ob sie neu starten soll. Von Hand: Einstellungen > Allgemein > **Nach Updates suchen**.
 
 **Neue Version veröffentlichen:** `version` in `package.json` erhöhen, committen und eine passende Marke hochladen. GitHub baut die Setup.exe dann selbst (`.github/workflows/release.yml`).

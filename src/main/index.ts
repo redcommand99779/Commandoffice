@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu } from 'electron'
 import { join } from 'node:path'
 import { registerExtraHandlers } from './extras'
-import { registerFileHandlers } from './files'
+import { registerFileHandlers, requestOpen } from './files'
 import { installUpdate, registerUpdates, restartForUpdate } from './update'
 
 function createWindow(): void {
@@ -73,16 +73,18 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv, directory) => {
     const window = BrowserWindow.getAllWindows()[0]
     if (window?.isMinimized()) window.restore()
     window?.focus()
+    requestOpen(argv, directory)
   })
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null)
     registerFileHandlers()
     registerExtraHandlers()
+    requestOpen(process.argv, process.cwd())
     createWindow()
     registerUpdates()
   })

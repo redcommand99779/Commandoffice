@@ -1,7 +1,7 @@
 {
   "name": "commandoffice",
   "productName": "Commandoffice",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -58,6 +58,13 @@
       "target": "nsis",
       "icon": "resources/icon.ico"
     },
+    "fileAssociations": [
+      {
+        "ext": "codoc",
+        "name": "Commandoffice.Document",
+        "description": "Commandoffice-Dokument"
+      }
+    ],
     "nsis": {
       "artifactName": "Commandoffice-Setup-${version}.${ext}"
     },
