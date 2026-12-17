@@ -115,6 +115,8 @@ export function clearFormatting(editor: Editor) {
     .setParagraph()
     .unsetTextAlign()
     .setBlockFormat({ lineHeight: null, spaceBefore: null, spaceAfter: null, indent: 0, styleName: null })
+    // Auch das, was für das nächste Zeichen eingestellt ist
+    .command(({ tr }) => (tr.setStoredMarks([]), true))
     .run()
 }
 

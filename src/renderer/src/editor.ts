@@ -21,6 +21,7 @@ import { Hyphenation } from './hyphenation'
 import { Bookmark, CrossRef } from './crossrefs'
 import { FootnoteLayout } from './footnoteLayout'
 import { TabStops } from './tabStops'
+import { KeepFormat } from './keepFormat'
 import { InkDocument } from './ink'
 import { MergeField } from './merge'
 import { Control } from './controls'
@@ -124,5 +125,6 @@ export const extensions = [
   LineShape,
   MediaEvents,
   Search,
+  KeepFormat,
   TabKey
 ]
