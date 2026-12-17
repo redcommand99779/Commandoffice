@@ -1,0 +1,647 @@
+/* Matrix: Tabellen */
+.matrix {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--backdrop);
+}
+
+.matrix[hidden] {
+  display: none;
+}
+
+.matrix .statusbar .stats {
+  display: flex;
+  gap: 18px;
+  margin-left: auto;
+}
+
+.matrix .statusbar .zoombar {
+  margin-left: 0;
+}
+
+.format-select {
+  width: 130px;
+}
+
+.color-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.color-icon > span {
+  width: 18px;
+  height: 4px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 22px);
+  gap: 4px;
+  padding: 4px 6px 8px;
+}
+
+.color-cell {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.color-cell:hover {
+  outline: 2px solid var(--pink);
+}
+
+/* Bearbeitungsleiste */
+.formulabar,
+.findbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 10px 6px;
+}
+
+.formulabar input,
+.findbar input,
+.sheetbar input {
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+}
+
+.formulabar input:focus,
+.findbar input:focus,
+.sheetbar input:focus {
+  border-color: var(--pink);
+}
+
+.namebox {
+  width: 100px;
+}
+
+.fx {
+  padding: 0 6px;
+  font-style: italic;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.formula-input {
+  flex: 1;
+  font-family: Consolas, monospace !important;
+}
+
+.findbar button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.findbar button:hover {
+  border-color: var(--pink);
+}
+
+/* Gitter */
+.sheetgrid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+}
+
+.grid-canvas {
+  position: relative;
+}
+
+.grid-top {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--surface);
+}
+
+.grid-corner {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: block;
+  background: var(--surface);
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.grid-left {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  background: var(--surface);
+}
+
+.col-head,
+.row-head {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.col-head {
+  top: 0;
+  height: 100%;
+}
+
+.row-head {
+  left: 0;
+  width: 100%;
+}
+
+.col-head.active,
+.row-head.active {
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--grad-soft);
+}
+
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  z-index: 1;
+  cursor: col-resize;
+}
+
+.grid-cells {
+  position: absolute;
+  cursor: cell;
+}
+
+.cell {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 3px 1px;
+  overflow: hidden;
+  white-space: pre;
+  line-height: 1.3;
+  font-family: Calibri, sans-serif;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.cell.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cell.wrap > span {
+  min-width: 0;
+}
+
+.cell.overflow {
+  z-index: 1;
+  background: var(--surface);
+}
+
+.cell.failed {
+  color: #c00000;
+}
+
+.cell.bordered {
+  border: 1px solid var(--ink);
+}
+
+.sheetgrid.no-lines .cell:not(.bordered) {
+  border-color: transparent;
+}
+
+.grid-selection,
+.grid-active,
+.grid-copied,
+.grid-filling {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.grid-selection {
+  border: 2px solid var(--pink);
+  background: color-mix(in srgb, var(--pink) 9%, transparent);
+}
+
+.grid-active {
+  border: 2px solid var(--pink);
+}
+
+.grid-copied {
+  border: 2px dashed var(--blue);
+}
+
+.grid-filling {
+  border: 2px dashed var(--muted);
+}
+
+.fill-handle {
+  position: absolute;
+  z-index: 4;
+  width: 8px;
+  height: 8px;
+  background: var(--pink);
+  border: 1px solid var(--surface);
+  cursor: crosshair;
+}
+
+/* Das Eingabefeld liegt immer auf der aktiven Zelle, sichtbar erst beim Tippen */
+.cell-editor {
+  position: absolute;
+  z-index: 3;
+  padding: 1px 3px;
+  font-family: Calibri, sans-serif;
+  line-height: 1.3;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--pink);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cell-editor.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Blätter */
+.sheetbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 10px;
+  padding: 3px 4px 5px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.sheettab {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.sheettab button,
+.sheet-add {
+  display: flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sheettab.active {
+  font-weight: 700;
+  background: var(--surface);
+  box-shadow: inset 0 -2px 0 var(--pink);
+}
+
+.sheettab .sheet-close {
+  padding: 3px 4px;
+  color: var(--muted);
+}
+
+.sheet-add:hover,
+.sheettab button:hover {
+  background: var(--grad-soft);
+}
+
+.sheetbar input {
+  height: 24px;
+  width: 130px;
+}
+
+.matrix-print {
+  display: none;
+}
+
+@media print {
+  .matrix {
+    display: block;
+    height: auto;
+    background: white;
+  }
+
+  .matrix > :not(.matrix-print) {
+    display: none !important;
+  }
+
+  .matrix-print {
+    display: block;
+    color: black;
+  }
+
+  .matrix-print table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .matrix-print td {
+    padding: 1px 3px;
+    overflow: hidden;
+    vertical-align: bottom;
+    line-height: 1.3;
+    font-family: Calibri, sans-serif;
+  }
+
+  .matrix-print td.bordered {
+    border: 1px solid black;
+  }
+}
+
+.sheetgrid::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Fixierte Zeilen und Spalten */
+.freeze-top,
+.freeze-left,
+.freeze-corner {
+  position: sticky;
+  height: 0;
+  z-index: 5;
+}
+
+.freeze-left,
+.freeze-corner {
+  width: 0;
+}
+
+.freeze-corner {
+  z-index: 9;
+}
+
+.freeze-pane {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: cell;
+}
+
+.freeze-pane.bottom-line {
+  border-bottom: 1px solid var(--muted);
+}
+
+.freeze-pane.right-line {
+  border-right: 1px solid var(--muted);
+}
+
+/* Verbundene Zellen verdecken die Gitterlinien darunter */
+.cell.merged {
+  z-index: 1;
+  background-color: var(--surface);
+}
+
+/* Filter */
+.cell.filter-head {
+  padding-right: 18px;
+}
+
+.filter-button {
+  position: absolute;
+  right: 1px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.filter-button.active {
+  color: var(--on-grad);
+  background: var(--pink);
+}
+
+.row-head.filtered {
+  color: var(--blue);
+}
+
+.menu.filter-menu {
+  position: fixed;
+  z-index: 50;
+  width: 240px;
+}
+
+.filter-menu input[data-keep] {
+  margin: 4px 6px;
+  height: 26px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.filter-values {
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow: auto;
+  padding: 0 8px;
+}
+
+.filter-values .check {
+  flex: none;
+  white-space: nowrap;
+}
+
+.filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 6px 2px;
+}
+
+.filter-actions button {
+  height: 28px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.filter-actions button.primary {
+  color: var(--on-grad);
+  background: var(--grad);
+  border-color: transparent;
+}
+
+.filter-actions button:disabled {
+  opacity: 0.5;
+}
+
+/* Diagramme. Die Reihenfarben sind auf Farbsehschwächen geprüft. */
+.chart-box,
+.matrix-print {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+}
+
+:root[data-theme='dark'] .chart-box {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+}
+
+.chart-box {
+  position: absolute;
+  z-index: 3;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(29 18 54 / 0.12);
+  cursor: move;
+  user-select: none;
+}
+
+.chart-box.selected {
+  border: 2px solid var(--pink);
+}
+
+.chart-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  background: var(--pink);
+  border: 1px solid var(--surface);
+  cursor: nwse-resize;
+}
+
+.chart-svg {
+  display: block;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 11px;
+}
+
+.chart-title {
+  font-size: 14px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.chart-text {
+  fill: var(--ink);
+}
+
+.chart-muted {
+  fill: var(--muted);
+}
+
+.chart-inside {
+  font-weight: 700;
+  fill: #ffffff;
+  paint-order: stroke;
+  stroke: rgb(0 0 0 / 0.45);
+  stroke-width: 2.5px;
+}
+
+.chart-line {
+  stroke: var(--line);
+}
+
+.chart-axis {
+  stroke: var(--muted);
+}
+
+.chart-slice,
+.chart-dot {
+  stroke: var(--surface);
+  stroke-width: 2px;
+}
+
+.chart-name {
+  width: 170px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.chart-name:disabled {
+  opacity: 0.5;
+}
+
+/* Im Ausdruck gelten die hellen Farben */
+.matrix-print {
+  --ink: #1d1236;
+  --muted: #6b6080;
+  --line: #dddddd;
+  --surface: #ffffff;
+}
+
+.print-chart {
+  margin-top: 16px;
+  break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}

@@ -1,0 +1,457 @@
+// Die Arbeitsmappe von Matrix und alles, was man mit Zellbereichen macht.
+// Nichts wird an Ort und Stelle geändert: Jede Änderung ergibt eine neue Mappe, daher geht „Rückgängig“ einfach.
+import { calculator, cellName, colIndex, mapRefs, readInput, shiftFormula, type Format, type Ref, type Value } from './formula'
+
+export type Style = {
+  b?: boolean
+  i?: boolean
+  u?: boolean
+  font?: string
+  size?: number
+  color?: string
+  fill?: string
+  align?: 'left' | 'center' | 'right'
+  /** Ohne Angabe steht der Inhalt unten */
+  valign?: 'top' | 'middle'
+  wrap?: boolean
+  border?: boolean
+  format?: Format
+  decimals?: number
+}
+export type Cell = { v: string; s?: Style }
+/** Ein Rechteck aus Zellen, Grenzen eingeschlossen */
+export type Area = { left: number; top: number; right: number; bottom: number }
+export type ChartType = 'column' | 'bar' | 'line' | 'pie'
+/** x, y, w, h in Punkten bei 100 % Zoom, gemessen ab der Zelle A1 */
+export type Chart = { id: string; type: ChartType; area: Area; x: number; y: number; w: number; h: number; title: string }
+/** Die erste Zeile des Bereichs ist die Überschrift; excluded: ausgeblendete Werte je Spalte */
+export type Filter = { area: Area; excluded: Record<number, string[]> }
+export type RuleKind = 'gt' | 'lt' | 'eq' | 'between' | 'contains' | 'duplicate' | 'bar'
+export type RuleColor = 'red' | 'yellow' | 'green'
+/** Bedingte Formatierung */
+export type Rule = { area: Area; kind: RuleKind; a?: string; b?: string; color: RuleColor }
+export type Sheet = {
+  name: string
+  cells: Record<string, Cell>
+  widths: Record<number, number>
+  merges?: Area[]
+  charts?: Chart[]
+  filter?: Filter
+  /** So viele Zeilen oben und Spalten links bleiben beim Scrollen stehen */
+  freeze?: { rows: number; cols: number }
+  rules?: Rule[]
+}
+export type Workbook = { sheets: Sheet[] }
+
+export const ROWS = 10000
+export const COLS = 100
+export const ROW_HEIGHT = 22
+export const COL_WIDTH = 88
+
+export const newSheet = (name: string): Sheet => ({ name, cells: {}, widths: {} })
+export const newWorkbook = (): Workbook => ({ sheets: [newSheet('Tabelle1')] })
+
+export const position = (key: string) => {
+  const [, col, row] = key.match(/^([A-Z]+)(\d+)$/)!
+  return { col: colIndex(col), row: Number(row) - 1 }
+}
+
+export const areaOf = (a: { col: number; row: number }, b: { col: number; row: number }): Area => ({
+  left: Math.min(a.col, b.col),
+  top: Math.min(a.row, b.row),
+  right: Math.max(a.col, b.col),
+  bottom: Math.max(a.row, b.row)
+})
+
+export const inside = (area: Area, col: number, row: number) => col >= area.left && col <= area.right && row >= area.top && row <= area.bottom
+export const overlaps = (a: Area, b: Area) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
+export const sameArea = (a: Area, b: Area) => a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom
+
+/** Die verbundene Zelle, in der die Stelle liegt */
+export const mergeAt = (sheet: Sheet, col: number, row: number) => sheet.merges?.find((m) => inside(m, col, row))
+
+/** Vergrößert eine Markierung, bis sie keine verbundene Zelle mehr zerschneidet */
+export function expand(sheet: Sheet, area: Area): Area {
+  let result = area
+  for (let grown = true; grown; ) {
+    grown = false
+    for (const m of sheet.merges ?? []) {
+      if (!overlaps(m, result)) continue
+      const next = { left: Math.min(m.left, result.left), top: Math.min(m.top, result.top), right: Math.max(m.right, result.right), bottom: Math.max(m.bottom, result.bottom) }
+      if (!sameArea(next, result)) ((result = next), (grown = true))
+    }
+  }
+  return result
+}
+
+/** Verbindet den Bereich. Nur der erste Inhalt bleibt erhalten, wie in Excel. */
+export function merge(sheet: Sheet, area: Area): Sheet {
+  const first = used(sheet, area)
+    .filter((c) => c.cell.v !== '')
+    .sort((a, b) => a.row - b.row || a.col - b.col)[0]
+  const top = cellName(area.left, area.top)
+  const changes: [string, Cell | undefined][] = used(sheet, area).map(({ key, cell }) => [key, { ...cell, v: '' }])
+  changes.push([top, { v: first?.cell.v ?? '', s: { ...sheet.cells[top]?.s, ...first?.cell.s, align: 'center' } }])
+  return { ...withCells(sheet, changes), merges: [...(sheet.merges ?? []).filter((m) => !overlaps(m, area)), area] }
+}
+
+export const unmerge = (sheet: Sheet, area: Area): Sheet => ({ ...sheet, merges: (sheet.merges ?? []).filter((m) => !overlaps(m, area)) })
+
+/** Die belegten Zellen eines Bereichs. Auch bei ganzen Spalten schnell. */
+export function used(sheet: Sheet, area: Area) {
+  return Object.keys(sheet.cells)
+    .map((key) => ({ key, ...position(key), cell: sheet.cells[key] }))
+    .filter((c) => inside(area, c.col, c.row))
+}
+
+/** Das Rechteck, in dem überhaupt etwas steht */
+export function extent(sheet: Sheet): Area {
+  const all = Object.keys(sheet.cells).filter((key) => sheet.cells[key].v !== '').map(position)
+  return { left: 0, top: 0, right: all.reduce((max, c) => Math.max(max, c.col), 0), bottom: all.reduce((max, c) => Math.max(max, c.row), 0) }
+}
+
+/** Markierte ganze Zeilen und Spalten werden für das Ändern auf das Benutzte begrenzt */
+export function bounded(sheet: Sheet, area: Area): Area {
+  const end = extent(sheet)
+  return {
+    ...area,
+    right: area.right === COLS - 1 ? Math.max(area.left, end.right) : area.right,
+    bottom: area.bottom === ROWS - 1 ? Math.max(area.top, end.bottom) : area.bottom
+  }
+}
+
+const tidy = (cell: Cell): Cell | undefined => {
+  const style = cell.s && Object.fromEntries(Object.entries(cell.s).filter(([, v]) => v !== undefined && v !== false))
+  if (style && Object.keys(style).length) return { v: cell.v, s: style }
+  return cell.v === '' ? undefined : { v: cell.v }
+}
+
+/** Ersetzt Zellen; leere Zellen ohne Formatierung verschwinden */
+export function withCells(sheet: Sheet, changes: Iterable<readonly [string, Cell | undefined]>): Sheet {
+  const cells = { ...sheet.cells }
+  for (const [key, cell] of changes) {
+    const next = cell && tidy(cell)
+    if (next) cells[key] = next
+    else delete cells[key]
+  }
+  return { ...sheet, cells }
+}
+
+export function setValue(sheet: Sheet, col: number, row: number, v: string): Sheet {
+  const key = cellName(col, row)
+  return withCells(sheet, [[key, { ...sheet.cells[key], v }]])
+}
+
+/** Ändert die Formatierung aller Zellen im Bereich, auch der leeren */
+export function setStyle(sheet: Sheet, area: Area, patch: Style): Sheet {
+  const changes: [string, Cell][] = []
+  // Bei sehr großen Markierungen (ganze Spalten) nur bis zum Ende des Benutzten
+  const size = (area.right - area.left + 1) * (area.bottom - area.top + 1)
+  const limit = size > 20000 ? bounded(sheet, area) : area
+  for (let row = limit.top; row <= limit.bottom; row++)
+    for (let col = limit.left; col <= limit.right; col++) {
+      const key = cellName(col, row)
+      const cell = sheet.cells[key] ?? { v: '' }
+      changes.push([key, { v: cell.v, s: { ...cell.s, ...patch } }])
+    }
+  return withCells(sheet, changes)
+}
+
+export function clear(sheet: Sheet, area: Area, what: 'values' | 'styles' | 'all', hidden?: Set<number>): Sheet {
+  return withCells(
+    sheet,
+    used(sheet, area).filter((c) => !hidden?.has(c.row)).map(({ key, cell }) => [key, what === 'values' ? { ...cell, v: '' } : what === 'styles' ? { v: cell.v } : undefined] as const)
+  )
+}
+
+export type Block = { cols: number; rows: number; cells: (Cell | undefined)[][]; from: { col: number; row: number } }
+
+/** hidden: ausgefilterte Zeilen, sie werden nicht mitkopiert */
+export function copyBlock(sheet: Sheet, area: Area, hidden?: Set<number>): Block {
+  const limit = bounded(sheet, area)
+  const rows = Array.from({ length: limit.bottom - limit.top + 1 }, (_, r) => limit.top + r).filter((row) => !hidden?.has(row))
+  const cells = rows.map((row) => Array.from({ length: limit.right - limit.left + 1 }, (_, c) => sheet.cells[cellName(limit.left + c, row)]))
+  return { cols: cells[0].length, rows: cells.length, cells, from: { col: limit.left, row: limit.top } }
+}
+
+/** Fügt ein kopiertes Rechteck ein. Ist die Markierung ein Vielfaches davon, wird sie ganz gefüllt. */
+export function pasteBlock(sheet: Sheet, block: Block, target: Area): { sheet: Sheet; area: Area } {
+  const width = target.right - target.left + 1
+  const height = target.bottom - target.top + 1
+  const cols = width % block.cols === 0 && width <= 100 ? width : block.cols
+  const rows = height % block.rows === 0 && height <= 5000 ? height : block.rows
+  const changes: [string, Cell | undefined][] = []
+  for (let r = 0; r < rows && target.top + r < ROWS; r++)
+    for (let c = 0; c < cols && target.left + c < COLS; c++) {
+      const cell = block.cells[r % block.rows][c % block.cols]
+      const col = target.left + c
+      const row = target.top + r
+      const moved = cell && { ...cell, v: shiftFormula(cell.v, col - (block.from.col + (c % block.cols)), row - (block.from.row + (r % block.rows))) }
+      changes.push([cellName(col, row), moved])
+    }
+  return { sheet: withCells(sheet, changes), area: { left: target.left, top: target.top, right: Math.min(COLS, target.left + cols) - 1, bottom: Math.min(ROWS, target.top + rows) - 1 } }
+}
+
+/**
+ * Ausfüllen: setzt den Ausgangsbereich nach unten oder rechts fort.
+ * Zwei oder mehr Zahlen werden als Reihe weitergezählt, alles andere wird wiederholt.
+ */
+export function fill(sheet: Sheet, source: Area, target: Area): Sheet {
+  const down = target.bottom > source.bottom || target.top < source.top
+  const changes: [string, Cell | undefined][] = []
+  const lines = down ? source.right - source.left + 1 : source.bottom - source.top + 1
+  const length = down ? source.bottom - source.top + 1 : source.right - source.left + 1
+  const from = down ? source.top : source.left
+  const first = down ? target.top : target.left
+  const last = down ? target.bottom : target.right
+  for (let line = 0; line < lines; line++) {
+    const at = (i: number) => (down ? { col: source.left + line, row: i } : { col: i, row: source.top + line })
+    const cells = Array.from({ length }, (_, i) => sheet.cells[cellName(at(from + i).col, at(from + i).row)])
+    const numbers = cells.map((c) => (c && c.v[0] !== '=' ? readInput(c.v).value : null))
+    const series = length > 1 && numbers.every((n) => typeof n === 'number')
+    const step = series ? ((numbers[length - 1] as number) - (numbers[0] as number)) / (length - 1) : 0
+    for (let i = first; i <= last; i++) {
+      if (i >= from && i < from + length) continue
+      const index = (((i - from) % length) + length) % length
+      const cell = cells[index]
+      const offset = i - (from + index)
+      let v = cell ? shiftFormula(cell.v, down ? 0 : offset, down ? offset : 0) : ''
+      if (series) {
+        const next = Number(((numbers[0] as number) + step * (i - from)).toPrecision(12))
+        const format = readInput(cells[0]!.v).format
+        v = format === 'date' ? new Date(Date.UTC(1899, 11, 30) + next * 86400000).toLocaleDateString('de-DE', { timeZone: 'UTC' }) : format === 'percent' ? `${String(Number((next * 100).toPrecision(12))).replace('.', ',')}%` : format === 'currency' ? `${String(next).replace('.', ',')} €` : String(next).replace('.', ',')
+      }
+      changes.push([cellName(at(i).col, at(i).row), cell && { ...cell, v }])
+    }
+  }
+  return withCells(sheet, changes)
+}
+
+/** Sortiert die Zeilen eines Bereichs nach einer Spalte; die Zellen wandern mit */
+export function sortRows(book: Workbook, index: number, area: Area, column: number, descending: boolean): Sheet {
+  const sheet = book.sheets[index]
+  const value = calculator(book.sheets)
+  const rank = (v: Value) => (v === null || v === '' ? 3 : typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : 2)
+  const rows = Array.from({ length: area.bottom - area.top + 1 }, (_, i) => ({ row: area.top + i, key: value(index, column, area.top + i) }))
+  rows.sort((a, b) => {
+    // Leere Zellen stehen immer unten
+    if (rank(a.key) === 3 || rank(b.key) === 3) return rank(a.key) - rank(b.key)
+    const c = rank(a.key) - rank(b.key) || (typeof a.key === 'number' ? a.key - (b.key as number) : String(a.key).localeCompare(String(b.key), 'de', { numeric: true }))
+    return descending ? -c : c
+  })
+  const changes: [string, Cell | undefined][] = []
+  rows.forEach((entry, i) => {
+    for (let col = area.left; col <= area.right; col++) {
+      const cell = sheet.cells[cellName(col, entry.row)]
+      changes.push([cellName(col, area.top + i), cell && { ...cell, v: shiftFormula(cell.v, 0, area.top + i - entry.row) }])
+    }
+  })
+  return withCells(sheet, changes)
+}
+
+/** Der zusammenhängende Datenblock um eine Zelle */
+export function region(sheet: Sheet, col: number, row: number): Area {
+  const area = { left: col, right: col, top: row, bottom: row }
+  const filled = (c: number, r: number) => (sheet.cells[cellName(c, r)]?.v ?? '') !== ''
+  const rowHas = (r: number) => r >= 0 && r < ROWS && Array.from({ length: area.right - area.left + 3 }, (_, i) => area.left - 1 + i).some((c) => c >= 0 && filled(c, r))
+  const colHas = (c: number) => c >= 0 && c < COLS && Array.from({ length: area.bottom - area.top + 3 }, (_, i) => area.top - 1 + i).some((r) => r >= 0 && filled(c, r))
+  for (let grown = true; grown; ) {
+    grown = false
+    if (rowHas(area.top - 1)) (area.top--, (grown = true))
+    if (rowHas(area.bottom + 1)) (area.bottom++, (grown = true))
+    if (colHas(area.left - 1)) (area.left--, (grown = true))
+    if (colHas(area.right + 1)) (area.right++, (grown = true))
+  }
+  return area
+}
+
+/** Wohin ein Bereich rückt, wenn Zeilen oder Spalten dazukommen oder wegfallen. null: ganz gelöscht. */
+export function shiftArea(area: Area, axis: 'row' | 'col', at: number, count: number): Area | null {
+  const [from, to, limit] = axis === 'row' ? (['top', 'bottom', ROWS] as const) : (['left', 'right', COLS] as const)
+  let low = area[from]
+  let high = area[to]
+  if (count > 0) {
+    if (at <= low) ((low += count), (high += count))
+    else if (at <= high) high += count
+  } else {
+    const end = at - count - 1
+    if (end < low) ((low += count), (high += count))
+    else if (at <= high) ((high = high > end ? high + count : at - 1), (low = Math.min(low, at)))
+  }
+  return high < low || low >= limit ? null : { ...area, [from]: low, [to]: Math.min(high, limit - 1) }
+}
+
+/** Passt alles an, was außer den Zellen an Bereichen auf dem Blatt hängt */
+function shiftExtras(sheet: Sheet, axis: 'row' | 'col', at: number, count: number): Sheet {
+  const moved = <T extends { area: Area }>(list: T[] | undefined) =>
+    list?.flatMap((item) => {
+      const area = shiftArea(item.area, axis, at, count)
+      return area ? [{ ...item, area }] : []
+    })
+  const merges = sheet.merges?.flatMap((m) => {
+    const area = shiftArea(m, axis, at, count)
+    return area && (area.right > area.left || area.bottom > area.top) ? [area] : []
+  })
+  let filter = sheet.filter
+  if (filter) {
+    // Verschwindet die Überschrift, verschwindet auch der Filter
+    const head = shiftArea({ ...filter.area, bottom: filter.area.top }, axis, at, count)
+    const area = shiftArea(filter.area, axis, at, count)
+    const excluded: Record<number, string[]> = {}
+    for (const [key, values] of Object.entries(filter.excluded)) {
+      const col = Number(key)
+      const next = axis === 'row' ? col : shiftArea({ left: col, right: col, top: 0, bottom: 0 }, axis, at, count)?.left
+      if (next !== undefined) excluded[next] = values
+    }
+    filter = head && area ? { area, excluded } : undefined
+  }
+  const frozen = axis === 'row' ? sheet.freeze?.rows : sheet.freeze?.cols
+  const freeze = sheet.freeze && frozen !== undefined && at < frozen ? { ...sheet.freeze, [axis === 'row' ? 'rows' : 'cols']: Math.max(0, frozen + Math.max(count, at - frozen)) } : sheet.freeze
+  return { ...sheet, merges, charts: moved(sheet.charts), rules: moved(sheet.rules), filter, freeze }
+}
+
+/**
+ * Zeilen oder Spalten einfügen (count > 0) oder löschen (count < 0), ab der Stelle at.
+ * Alle Formeln der Mappe, die auf dieses Blatt zeigen, werden angepasst.
+ */
+export function shiftLines(book: Workbook, index: number, axis: 'row' | 'col', at: number, count: number): Workbook {
+  const name = book.sheets[index].name.toLowerCase()
+  const limit = axis === 'row' ? ROWS : COLS
+  const move = (n: number) => (n < at ? n : count < 0 && n < at - count ? null : n + count)
+
+  const adjust = (ref: Ref, other: Ref | null, end: boolean): Ref | null => {
+    const n = ref[axis]
+    if (n < 0) return ref
+    let next = move(n)
+    // Liegt nur ein Ende eines Bereichs in den gelöschten Zeilen, rückt es an den Rand
+    if (next === null && other && move(other[axis]) !== null) next = end ? at - 1 : at
+    return next === null || next < 0 ? null : { ...ref, [axis]: next }
+  }
+
+  const sheets = book.sheets.map((sheet, i) => {
+    const cells: Record<string, Cell> = {}
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      let { col, row } = position(key)
+      if (i === index) {
+        const next = move(axis === 'row' ? row : col)
+        if (next === null || next >= limit) continue
+        if (axis === 'row') row = next
+        else col = next
+      }
+      const v = mapRefs(cell.v, (token) => {
+        const target = token.sheet === null ? i === index : token.sheet.toLowerCase() === name
+        if (!target) return token
+        const a = adjust(token.a, token.b, false)
+        const b = token.b && adjust(token.b, token.a, true)
+        return a && (!token.b || b) ? { sheet: token.sheet, a, b: b || null } : null
+      })
+      cells[cellName(col, row)] = { ...cell, v }
+    }
+    if (i !== index) return { ...sheet, cells }
+    const shifted = shiftExtras(sheet, axis, at, count)
+    if (axis !== 'col') return { ...shifted, cells }
+    const widths: Record<number, number> = {}
+    for (const [col, width] of Object.entries(sheet.widths)) {
+      const next = move(Number(col))
+      if (next !== null) widths[next] = width
+    }
+    return { ...shifted, cells, widths }
+  })
+  return { sheets }
+}
+
+export function renameSheet(book: Workbook, index: number, name: string): Workbook {
+  const old = book.sheets[index].name.toLowerCase()
+  return {
+    sheets: book.sheets.map((sheet, i) => ({
+      ...sheet,
+      name: i === index ? name : sheet.name,
+      cells: Object.fromEntries(
+        Object.entries(sheet.cells).map(([key, cell]) => [key, { ...cell, v: mapRefs(cell.v, (t) => (t.sheet?.toLowerCase() === old ? { sheet: name, a: t.a, b: t.b } : t)) }])
+      )
+    }))
+  }
+}
+
+/** Verbundene Zellen, Diagramme, Filter, Fixierung und Regeln aus einer Datei, geprüft */
+function extras(data: any): Partial<Sheet> {
+  const whole = (n: unknown, limit: number): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < limit
+  const area = (a: any): Area | null =>
+    a && whole(a.left, COLS) && whole(a.right, COLS) && whole(a.top, ROWS) && whole(a.bottom, ROWS) && a.left <= a.right && a.top <= a.bottom ? { left: a.left, top: a.top, right: a.right, bottom: a.bottom } : null
+  const list = (value: unknown): any[] => (Array.isArray(value) ? value.slice(0, 500) : [])
+  const size = (n: unknown, low: number, high: number, other: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : other)
+  const result: Partial<Sheet> = {}
+
+  const merges: Area[] = []
+  for (const entry of list(data?.merges)) {
+    const a = area(entry)
+    // Überlappende Verbindungen gibt es nicht
+    if (a && (a.right - a.left + 1) * (a.bottom - a.top + 1) <= 5000 && !merges.some((m) => overlaps(m, a))) merges.push(a)
+  }
+  if (merges.length) result.merges = merges
+
+  const charts = list(data?.charts).flatMap((c, i): Chart[] => {
+    const a = area(c?.area)
+    if (!a || !['column', 'bar', 'line', 'pie'].includes(c.type)) return []
+    return [{ id: `c${i}-${a.top}-${a.left}`, type: c.type, area: a, x: size(c.x, 0, 20000, 0), y: size(c.y, 0, 100000, 0), w: size(c.w, 160, 1600, 420), h: size(c.h, 120, 1200, 260), title: typeof c.title === 'string' ? c.title.slice(0, 200) : '' }]
+  })
+  if (charts.length) result.charts = charts
+
+  const filtered = area(data?.filter?.area)
+  if (filtered) {
+    const excluded: Record<number, string[]> = {}
+    for (const [col, values] of Object.entries(data.filter.excluded ?? {})) if (Array.isArray(values)) excluded[Number(col)] = values.filter((v) => typeof v === 'string')
+    result.filter = { area: filtered, excluded }
+  }
+
+  const { rows, cols } = data?.freeze ?? {}
+  if (whole(rows, 100) && whole(cols, 26) && (rows || cols)) result.freeze = { rows, cols }
+
+  const rules = list(data?.rules).flatMap((r): Rule[] => {
+    const a = area(r?.area)
+    if (!a || !['gt', 'lt', 'eq', 'between', 'contains', 'duplicate', 'bar'].includes(r.kind)) return []
+    const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : undefined)
+    return [{ area: a, kind: r.kind, a: text(r.a), b: text(r.b), color: ['red', 'yellow', 'green'].includes(r.color) ? r.color : 'red' }]
+  })
+  if (rules.length) result.rules = rules
+  return result
+}
+
+/** Macht aus beliebigen Daten aus einer Datei eine gültige Mappe */
+export function normalizeWorkbook(value: unknown): Workbook {
+  const data = value as Partial<Workbook> | null
+  if (!data || !Array.isArray(data.sheets) || !data.sheets.length) throw new Error('Keine Arbeitsmappe')
+  const color = (x: unknown) => (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x : undefined)
+  const style = (s: any): Style | undefined =>
+    s && typeof s === 'object'
+      ? {
+          b: s.b === true,
+          i: s.i === true,
+          u: s.u === true,
+          wrap: s.wrap === true,
+          border: s.border === true,
+          font: typeof s.font === 'string' && /^[\w ]{1,40}$/.test(s.font) ? s.font : undefined,
+          size: typeof s.size === 'number' && s.size >= 6 && s.size <= 72 ? s.size : undefined,
+          color: color(s.color),
+          fill: color(s.fill),
+          align: ['left', 'center', 'right'].includes(s.align) ? s.align : undefined,
+          valign: ['top', 'middle'].includes(s.valign) ? s.valign : undefined,
+          format: ['standard', 'number', 'currency', 'percent', 'date', 'text'].includes(s.format) ? s.format : undefined,
+          decimals: Number.isInteger(s.decimals) && s.decimals >= 0 && s.decimals <= 10 ? s.decimals : undefined
+        }
+      : undefined
+  return {
+    sheets: data.sheets.map((sheet: any, i) => {
+      const cells: Record<string, Cell> = {}
+      for (const [key, cell] of Object.entries<any>(sheet?.cells ?? {})) {
+        if (!/^[A-Z]{1,2}[1-9]\d{0,4}$/.test(key) || typeof cell?.v !== 'string') continue
+        const next = tidy({ v: cell.v.slice(0, 32000), s: style(cell.s) })
+        if (next) cells[key] = next
+      }
+      const widths: Record<number, number> = {}
+      for (const [col, width] of Object.entries(sheet?.widths ?? {})) if (typeof width === 'number') widths[Number(col)] = Math.min(600, Math.max(24, width))
+      const name = typeof sheet?.name === 'string' && sheet.name ? sheet.name.slice(0, 31) : `Tabelle${i + 1}`
+      return { name, cells, widths, ...extras(sheet) }
+    })
+  }
+}

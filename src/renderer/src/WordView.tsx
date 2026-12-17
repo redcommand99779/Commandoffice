@@ -465,7 +465,7 @@ export default function WordView({ editor, file, hidden, onBack, onNew, onOpen }
 
       {!hidden && <ContextMenu editor={editor} onLink={() => setPanel('link')} />}
 
-      <style>{printCss(file.page, sectionList)}</style>
+      {!hidden && <style>{printCss(file.page, sectionList)}</style>}
       <StatusBar editor={editor} pages={pages} pitch={geometry(file.page).pitch} zoom={zoom} onZoom={setZoom} />
     </div>
   )

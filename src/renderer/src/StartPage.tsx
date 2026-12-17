@@ -6,11 +6,13 @@ import { useRecentFiles } from './useRecentFiles'
 
 type Props = {
   onWord: () => void
+  onMatrix: () => void
+  onNewTable: () => void
   onNew: () => void
   onOpen: (path?: string) => void
 }
 
-export default function StartPage({ onWord, onNew, onOpen }: Props) {
+export default function StartPage({ onWord, onMatrix, onNewTable, onNew, onOpen }: Props) {
   const recent = useRecentFiles()
 
   return (
@@ -25,7 +27,12 @@ export default function StartPage({ onWord, onNew, onOpen }: Props) {
           <strong>{programs.script.name}</strong>
           <span className="tile-text">{programs.script.text}</span>
         </button>
-        {(['matrix', 'deck', 'ide'] as const).map((id) => (
+        <button className="tile" onClick={onMatrix}>
+          <Logo program="matrix" />
+          <strong>{programs.matrix.name}</strong>
+          <span className="tile-text">{programs.matrix.text}</span>
+        </button>
+        {(['deck', 'ide'] as const).map((id) => (
           <button key={id} className="tile" disabled>
             <Logo program={id} />
             <strong>{programs[id].name}</strong>
@@ -36,6 +43,7 @@ export default function StartPage({ onWord, onNew, onOpen }: Props) {
 
       <div className="start-actions">
         <button onClick={onNew}>Neues Dokument</button>
+        <button onClick={onNewTable}>Neue Tabelle</button>
         <button onClick={() => onOpen()}>Datei öffnen…</button>
         <button onClick={() => showSettings()}>Einstellungen</button>
       </div>

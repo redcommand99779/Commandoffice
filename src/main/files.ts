@@ -4,14 +4,24 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { tr, unsavedQuestion } from './language'
 
-const FORMAT = 'commandoffice-document'
-const filters = () => [{ name: tr('Commandoffice-Dokument'), extensions: ['codoc'] }]
+// Je Programm ein eigenes Dateiformat und eine eigene Sicherungskopie
+const kinds = {
+  script: { format: 'commandoffice-document', version: 2, extension: 'codoc', name: 'Commandoffice-Dokument', file: 'Dokument', draft: 'draft.json' },
+  matrix: { format: 'commandoffice-matrix', version: 1, extension: 'comatrix', name: 'Commandoffice-Tabelle', file: 'Tabelle', draft: 'draft-matrix.json' }
+}
+type Kind = keyof typeof kinds
+const kindOf = (value: unknown): Kind => (value === 'matrix' ? 'matrix' : 'script')
+const kindOfPath = (path: string): Kind => (/\.comatrix$/i.test(path) ? 'matrix' : 'script')
+const filtersFor = (list: Kind[]) => [
+  ...(list.length > 1 ? [{ name: 'Commandoffice', extensions: list.map((kind) => kinds[kind].extension) }] : []),
+  ...list.map((kind) => ({ name: tr(kinds[kind].name), extensions: [kinds[kind].extension] }))
+]
 
 // Die Oberfläche darf nur Dateien lesen und überschreiben, die du selbst gewählt hast.
 const allowed = new Set<string>()
 
 const recentPath = () => join(app.getPath('userData'), 'recent.json')
-const draftPath = () => join(app.getPath('userData'), 'draft.json')
+const draftPath = (kind: Kind) => join(app.getPath('userData'), kinds[kind].draft)
 
 // Schreibzugriffe laufen nacheinander, damit sie sich nicht überholen
 let queue: Promise<unknown> = Promise.resolve()
@@ -58,7 +68,7 @@ let requested: string | null = null
 
 /** Sucht im Programmaufruf nach einem Dokument, das Windows zum Öffnen übergeben hat */
 export function requestOpen(argv: string[], directory: string): void {
-  const file = argv.slice(1).find((arg) => !arg.startsWith('-') && /\.codoc$/i.test(arg))
+  const file = argv.slice(1).find((arg) => !arg.startsWith('-') && /\.(codoc|comatrix)$/i.test(arg))
   if (!file) return
   const path = resolve(directory, file)
   if (!existsSync(path)) return
@@ -70,8 +80,9 @@ export function requestOpen(argv: string[], directory: string): void {
 export function registerFileHandlers(): void {
   const windowOf = (event: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender)!
 
-  ipcMain.handle('file:pick', async (event) => {
-    const result = await dialog.showOpenDialog(windowOf(event), { filters: filters(), properties: ['openFile'] })
+  ipcMain.handle('file:pick', async (event, kind?: string) => {
+    const filters = filtersFor(kind ? [kindOf(kind)] : ['script', 'matrix'])
+    const result = await dialog.showOpenDialog(windowOf(event), { filters, properties: ['openFile'] })
     if (result.canceled) return null
     allowed.add(result.filePaths[0])
     return result.filePaths[0]
@@ -87,18 +98,21 @@ export function registerFileHandlers(): void {
     inOrder(async () => {
       if (!allowed.has(path)) throw new Error('Kein Zugriff')
       const data = JSON.parse(await readFile(path, 'utf8'))
-      if (data?.format !== FORMAT) throw new Error('Keine Commandoffice-Datei')
+      if (data?.format !== kinds[kindOfPath(path)].format) throw new Error('Keine Commandoffice-Datei')
       await addRecent(path)
       return { content: data.content, page: data.page ?? null }
     })
   )
 
-  ipcMain.handle('file:save', async (event, path: string | null, doc: { content: unknown; page: unknown }, saveAs: boolean) => {
-    let target = !saveAs && path && allowed.has(path) ? path : null
+  ipcMain.handle('file:save', async (event, path: string | null, doc: { content: unknown; page: unknown; kind?: string }, saveAs: boolean) => {
+    const kind = kindOf(doc.kind)
+    const { format, version, extension, file: defaultName } = kinds[kind]
+    // Nie ein Dokument mit einer Tabelle überschreiben oder umgekehrt
+    let target = !saveAs && path && allowed.has(path) && kindOfPath(path) === kind ? path : null
     if (!target) {
       const result = await dialog.showSaveDialog(windowOf(event), {
-        filters: filters(),
-        defaultPath: path ?? join(app.getPath('documents'), 'Dokument.codoc')
+        filters: filtersFor([kind]),
+        defaultPath: path ?? join(app.getPath('documents'), `${tr(defaultName)}.${extension}`)
       })
       if (result.canceled || !result.filePath) return null
       target = result.filePath
@@ -106,7 +120,7 @@ export function registerFileHandlers(): void {
     }
     const file = target
     await inOrder(async () => {
-      await writeSafe(file, JSON.stringify({ format: FORMAT, version: 2, content: doc.content, page: doc.page }))
+      await writeSafe(file, JSON.stringify({ format, version, content: doc.content, page: doc.page }))
       await addRecent(file)
     })
     return file
@@ -136,22 +150,22 @@ export function registerFileHandlers(): void {
   })
 
   // Sicherungskopie für ungespeicherte Änderungen
-  ipcMain.handle('draft:write', (_event, path: string | null, doc: { content: unknown; page: unknown }) =>
+  ipcMain.handle('draft:write', (_event, path: string | null, doc: { content: unknown; page: unknown; kind?: string }) =>
     inOrder(() =>
-      writeSafe(draftPath(), JSON.stringify({ path: path && allowed.has(path) ? path : null, content: doc.content, page: doc.page }))
+      writeSafe(draftPath(kindOf(doc.kind)), JSON.stringify({ path: path && allowed.has(path) ? path : null, content: doc.content, page: doc.page }))
     )
   )
 
-  ipcMain.handle('draft:read', () =>
+  ipcMain.handle('draft:read', (_event, kind?: string) =>
     inOrder(async () => {
-      const draft = await readJson(draftPath())
+      const draft = await readJson(draftPath(kindOf(kind)))
       if (!draft?.content) return null
       if (typeof draft.path === 'string') allowed.add(draft.path)
       return draft as { path: string | null; content: object; page: object | null }
     })
   )
 
-  ipcMain.handle('draft:delete', () => inOrder(() => rm(draftPath(), { force: true })))
+  ipcMain.handle('draft:delete', (_event, kind?: string) => inOrder(() => rm(draftPath(kindOf(kind)), { force: true })))
 
   ipcMain.handle('dialog:unsaved', async (event, name: string) => {
     const { response } = await dialog.showMessageBox(windowOf(event), {

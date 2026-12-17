@@ -84,10 +84,11 @@ export function registerExtraHandlers(): void {
 
   const exportTypes = {
     txt: { name: 'Textdatei', extension: 'txt' },
-    html: { name: 'Webseite', extension: 'html' }
+    html: { name: 'Webseite', extension: 'html' },
+    csv: { name: 'CSV-Datei', extension: 'csv' }
   } as const
 
-  ipcMain.handle('file:export', async (event, kind: 'txt' | 'html', name: string, data: string) => {
+  ipcMain.handle('file:export', async (event, kind: 'txt' | 'html' | 'csv', name: string, data: string) => {
     const type = exportTypes[kind]
     if (!type || typeof data !== 'string' || data.length > 50_000_000) return null
     const result = await dialog.showSaveDialog(windowOf(event), {

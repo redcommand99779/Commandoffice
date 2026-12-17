@@ -1,7 +1,9 @@
 import type { Editor } from '@tiptap/react'
 import { EditorState } from '@tiptap/pm/state'
 import { useEffect, useRef, useState } from 'react'
+import { autoSaveOn, setAutoSave, useAutoSave } from './autosave'
 import { standardDesign } from './design'
+import { reportDirty } from './dirty'
 import { defaultPage, isDefaultPage, normalizePage, type PageSettings } from './pageSettings'
 import { getSettings, useSettings } from './settings'
 
@@ -12,12 +14,12 @@ const emptyDocument = { type: 'doc', content: [{ type: 'paragraph' }] }
 const SAVE_DELAY = 1500
 
 export const fileName = (path: string | null) =>
-  path ? path.split(/[\\/]/).pop()!.replace(/\.codoc$/i, '') : 'Unbenannt'
+  path ? path.split(/[\\/]/).pop()!.replace(/\.(codoc|comatrix)$/i, '') : 'Unbenannt'
 
 /** Verwaltet das geöffnete Dokument: Speichern, Öffnen, Autospeichern und Sicherungskopie. */
 export function useDocument(editor: Editor) {
   const [info, setInfo] = useState(() => ({ path: null as string | null, dirty: false, failed: false, page: newPage() }))
-  const [autoSave, setAutoSaveState] = useState(() => localStorage.getItem('autoSave') !== 'off')
+  const autoSave = useAutoSave()
 
   // Als Ref, damit Zeitgeber und Ereignisse immer den aktuellen Stand sehen
   const ref = useRef({
@@ -27,7 +29,6 @@ export function useDocument(editor: Editor) {
     savedChanges: 0,
     generation: 0,
     failed: false,
-    autoSave,
     timer: undefined as number | undefined,
     busy: false,
     restored: false
@@ -41,7 +42,7 @@ export function useDocument(editor: Editor) {
 
   function refresh() {
     const dirty = isDirty()
-    window.api.setDirty(dirty)
+    reportDirty('script', dirty)
     setInfo({ path: doc.path, dirty, failed: doc.failed, page: doc.page })
   }
 
@@ -61,7 +62,7 @@ export function useDocument(editor: Editor) {
 
   async function backUp() {
     if (!isDirty()) return window.api.deleteDraft()
-    if (doc.autoSave && doc.path && (await save(false, true))) return
+    if (autoSaveOn() && doc.path && (await save(false, true))) return
     await window.api.writeDraft(doc.path, snapshot())
   }
 
@@ -94,7 +95,7 @@ export function useDocument(editor: Editor) {
   async function mayLeave(): Promise<boolean> {
     stopTimer()
     if (!isDirty()) return true
-    if (doc.autoSave && doc.path && (await save(false, true))) return true
+    if (autoSaveOn() && doc.path && (await save(false, true))) return true
 
     const choice = await window.api.askUnsaved(fileName(doc.path))
     if (choice === 'save') return save(false)
@@ -140,7 +141,7 @@ export function useDocument(editor: Editor) {
 
   const openDocument = (chosen?: string) =>
     exclusive(async () => {
-      const path = chosen ?? (await window.api.pickFile())
+      const path = chosen ?? (await window.api.pickFile('script'))
       if (!path) return false
       if (path === doc.path) return true
       if (!(await mayLeave())) return false
@@ -168,16 +169,10 @@ export function useDocument(editor: Editor) {
 
   const saveDocument = (saveAs = false) => exclusive(() => save(saveAs))
 
-  const closeApp = () =>
-    exclusive(async () => {
-      if (!(await mayLeave())) {
-        window.api.keepWindow()
-        return false
-      }
-      await window.api.deleteDraft()
-      window.api.closeWindow()
-      return true
-    })
+  /** Darf das Fenster zugehen? */
+  const mayClose = () => exclusive(mayLeave)
+  /** Das Schließen wurde abgebrochen: Ungespeichertes wird wieder gesichert */
+  const resume = () => void (isDirty() && schedule())
 
   /** Holt nach einem Absturz die Sicherungskopie zurück. */
   async function restoreDraft(): Promise<boolean> {
@@ -200,12 +195,10 @@ export function useDocument(editor: Editor) {
     schedule()
   }
 
-  function setAutoSave(on: boolean) {
-    localStorage.setItem('autoSave', on ? 'on' : 'off')
-    doc.autoSave = on
-    setAutoSaveState(on)
-    if (on && isDirty()) schedule()
-  }
+  // Wird „Automatisch speichern“ eingeschaltet, gleich nachholen
+  useEffect(() => {
+    if (autoSave && isDirty()) schedule()
+  }, [autoSave])
 
   useEffect(() => {
     const onUpdate = () => {
@@ -214,11 +207,7 @@ export function useDocument(editor: Editor) {
       schedule()
     }
     editor.on('update', onUpdate)
-    const stopListening = window.api.onCloseRequest(() => void closeApp())
-    return () => {
-      editor.off('update', onUpdate)
-      stopListening()
-    }
+    return () => void editor.off('update', onUpdate)
   })
 
   // Ein noch unberührtes neues Dokument übernimmt geänderte Vorgaben sofort
@@ -229,7 +218,7 @@ export function useDocument(editor: Editor) {
     refresh()
   }, [settings])
 
-  return { ...info, autoSave, setAutoSave, setPage, newDocument, openDocument, createDocument, saveDocument, restoreDraft }
+  return { ...info, autoSave, setAutoSave, setPage, newDocument, openDocument, createDocument, saveDocument, restoreDraft, mayClose, resume }
 }
 
 export type DocumentActions = ReturnType<typeof useDocument>

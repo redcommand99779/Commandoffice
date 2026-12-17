@@ -3,6 +3,10 @@ let language = 'de'
 
 const english: Record<string, string> = {
   'Commandoffice-Dokument': 'Commandoffice document',
+  'Commandoffice-Tabelle': 'Commandoffice spreadsheet',
+  Tabelle: 'Spreadsheet',
+  Dokument: 'Document',
+  'CSV-Datei': 'CSV file',
   Speichern: 'Save',
   'Nicht speichern': 'Do not save',
   Abbrechen: 'Cancel',

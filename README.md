@@ -8,7 +8,7 @@ Die Programme heißen **Script** (Texte), **Matrix** (Tabellen), **Deck** (Folie
 
 Unter [Releases](https://github.com/redcommand99779/Commandoffice/releases) die Datei `Commandoffice-Setup-….exe` herunterladen und starten. Die App ist nicht signiert: Windows warnt deshalb („Der Computer wurde durch Windows geschützt“, dann **Weitere Informationen** > **Trotzdem ausführen**). Ist **Smart App Control** eingeschaltet, blockiert Windows sie ganz.
 
-Ein Doppelklick auf eine `.codoc`-Datei öffnet sie in der installierten App.
+Ein Doppelklick auf eine `.codoc`- oder `.comatrix`-Datei öffnet sie in der installierten App.
 
 Die installierte App sucht beim Start nach neuen Versionen, lädt sie im Hintergrund und fragt, ob sie neu starten soll. Von Hand: Einstellungen > Allgemein > **Nach Updates suchen**.
 
@@ -44,6 +44,21 @@ Das erste `npm install` lädt einige hundert MB herunter. Danach reicht `npm sta
 
 Die englische Sprache übersetzt die Oberfläche. Text, den das Programm ins Dokument schreibt (zum Beispiel die Überschrift des Inhaltsverzeichnisses), bleibt deutsch.
 
+## Matrix (Tabellen)
+
+Matrix kann:
+
+- Tippen, Markieren, Kopieren, Ausschneiden, Einfügen (auch nur Werte), Ausfüllen mit der Ecke der Markierung, Rückgängig
+- Formeln auf Deutsch, zum Beispiel `=SUMME(A1:A5)` oder `=WENN(B2>10;"viel";"wenig")`; die englischen Namen gehen auch. Bezüge auf andere Blätter: `=Tabelle2!A1`
+- Schrift, Farben, Rahmen, Ausrichtung, Zeilenumbruch, Zahlenformate (Zahl, Euro, Prozent, Datum, Text)
+- Zeilen und Spalten einfügen und löschen, Spaltenbreite ziehen, Sortieren, Suchen und Ersetzen, mehrere Blätter
+- Diagramme (Säulen, Balken, Linie, Kreis), verschieben und in der Größe ändern
+- Filtern mit Auswahl je Spalte, Fenster fixieren, Zellen verbinden
+- Bedingte Formatierung (größer, kleiner, zwischen, gleich, Text, Doppelte, Datenbalken)
+- Speichern als `.comatrix`, Export als CSV, Drucken und PDF
+
+Noch nicht dabei: Kommentare, Tabellenvorlagen, Datenüberprüfung (Auswahllisten), Pivot-Tabellen, Seitenlayout und `.xlsx`.
+
 ## Plan
 
 Eine Liste aller Word-Funktionen und was noch fehlt steht in [WORD-LUECKEN.md](WORD-LUECKEN.md).
@@ -74,7 +89,7 @@ Eine Liste aller Word-Funktionen und was noch fehlt steht in [WORD-LUECKEN.md](W
    - ✅ 6g-8 **Formen und Textfelder** mit Reiter **Formformat** (Form ändern, Füllung, Kontur, Position, Textausrichtung, Drehen, Größe in cm oder per Ziehen)
    - ✅ 6g-9 **Fußnoten unten auf jeder Seite**, **Abschnittsumbrüche** mit eigener Kopf-/Fußzeile, „Erste Seite anders“, „Gerade Seiten anders“, **Formen frei verschieben** (vor oder hinter dem Text)
    - ✅ 6h **Alle Reiter wie in Word**: Zeichnen, Entwurf, Sendungen (Serienbrief), Entwicklertools, Hilfe und die fehlenden Knöpfe in den übrigen Reitern. Einzelheiten in [WORD-LUECKEN.md](WORD-LUECKEN.md)
-7. Matrix (Tabellen)
+7. Matrix (Tabellen): ✅ erste Fassung, Ausbau folgt
 8. Deck (Folien)
 9. **IDE** (Code-Editor, eigenes Programm in der Startseite):
    - 9a Grundlage: Monaco-Editor (der Editor aus VS Code, MIT-Lizenz) mit Syntaxfarben, Suchen, Minikarte, Diff-Ansicht

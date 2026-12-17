@@ -63,6 +63,11 @@
         "ext": "codoc",
         "name": "Commandoffice.Document",
         "description": "Commandoffice-Dokument"
+      },
+      {
+        "ext": "comatrix",
+        "name": "Commandoffice.Matrix",
+        "description": "Commandoffice-Tabelle"
       }
     ],
     "nsis": {

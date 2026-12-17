@@ -1,14 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 // Text und Seiteneinstellungen eines Dokuments. Die Seiteneinstellungen fehlen in älteren Dateien.
-export type StoredDocument = { content: object; page: object | null }
+export type StoredDocument = { content: object; page: object | null; kind?: Kind }
+export type Kind = 'script' | 'matrix'
 
 // Ort des Rechtsklicks und, bei einem falsch geschriebenen Wort, das Wort mit Vorschlägen
 export type ContextInfo = { x: number; y: number; word: string; suggestions: string[] }
 
 // Das ist alles, was die Oberfläche vom Computer benutzen darf
 const api = {
-  pickFile: (): Promise<string | null> => ipcRenderer.invoke('file:pick'),
+  pickFile: (kind?: Kind): Promise<string | null> => ipcRenderer.invoke('file:pick', kind),
   readFile: (path: string): Promise<StoredDocument> => ipcRenderer.invoke('file:read', path),
   saveFile: (path: string | null, doc: StoredDocument, saveAs: boolean): Promise<string | null> =>
     ipcRenderer.invoke('file:save', path, doc, saveAs),
@@ -21,13 +22,13 @@ const api = {
   recentFiles: (): Promise<string[]> => ipcRenderer.invoke('file:recent'),
   fileInfo: (path: string): Promise<{ size: number; modified: number } | null> => ipcRenderer.invoke('file:info', path),
   revealFile: (path: string): Promise<void> => ipcRenderer.invoke('file:reveal', path),
-  exportFile: (kind: 'txt' | 'html', name: string, data: string): Promise<string | null> =>
+  exportFile: (kind: 'txt' | 'html' | 'csv', name: string, data: string): Promise<string | null> =>
     ipcRenderer.invoke('file:export', kind, name, data),
 
   writeDraft: (path: string | null, doc: StoredDocument): Promise<void> =>
     ipcRenderer.invoke('draft:write', path, doc),
-  readDraft: (): Promise<(StoredDocument & { path: string | null }) | null> => ipcRenderer.invoke('draft:read'),
-  deleteDraft: (): Promise<void> => ipcRenderer.invoke('draft:delete'),
+  readDraft: (kind?: Kind): Promise<(StoredDocument & { path: string | null }) | null> => ipcRenderer.invoke('draft:read', kind),
+  deleteDraft: (kind?: Kind): Promise<void> => ipcRenderer.invoke('draft:delete', kind),
 
   askUnsaved: (name: string): Promise<'save' | 'discard' | 'cancel'> => ipcRenderer.invoke('dialog:unsaved', name),
   showError: (message: string): Promise<void> => ipcRenderer.invoke('dialog:error', message),
