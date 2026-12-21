@@ -5,8 +5,9 @@ import { MenuItem } from '../Menu'
 import ChartSvg from './Chart'
 import { chartData, columnValues, filterArea, hiddenRows, listAt, listItems, marks } from './features'
 import { cellName, colName, display, readInput, serialDate, type Value } from './formula'
+import ShapeView, { type Pen } from './Shapes'
 import SparkSvg from './Spark'
-import { areaOf, clear, COL_WIDTH, COLS, copyBlock, extent, fill, inside, mergeAt, pasteBlock, ROW_HEIGHT, ROWS, sameArea, setStyle, sortRows, used, withCells, type Area, type Block, type Cell, type Chart, type Sheet, type Style } from './model'
+import { areaOf, clear, collapseGroups, hiddenLines, COL_WIDTH, COLS, copyBlock, extent, fill, inside, mergeAt, pasteBlock, ROW_HEIGHT, ROWS, sameArea, setStyle, sortRows, used, withCells, type Area, type Block, type Cell, type Chart, type Shape, type Sheet, type Style } from './model'
 import type { Pos, WorkbookActions } from './useWorkbook'
 
 const HEAD_W = 46
@@ -36,6 +37,8 @@ type Props = {
   /** Das angeklickte Diagramm */
   chartId: string | null
   onChart: (id: string | null) => void
+  /** Der Stift aus dem Reiter Zeichnen; null: nicht am Zeichnen */
+  pen: Pen | null
   /** Alle Kommentare gleichzeitig zeigen */
   showNotes: boolean
   onNote: () => void
@@ -78,7 +81,7 @@ function followPointer(move: (event: MouseEvent) => void, done: () => void) {
   window.addEventListener('mouseup', up)
 }
 
-export default function Grid({ book, values, zoom, showFormulas, gridlines, handles, onInsertLines, chartId, onChart, showNotes, onNote, onDeleteNote }: Props) {
+export default function Grid({ book, values, zoom, showFormulas, gridlines, handles, onInsertLines, chartId, onChart, pen, showNotes, onNote, onDeleteNote }: Props) {
   const { sheet, sheetIndex, anchor, focus, area, editing } = book
   const z = zoom / 100
   const scroller = useRef<HTMLDivElement>(null)
@@ -90,6 +93,8 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
   const [filterMenu, setFilterMenu] = useState<{ col: number; x: number; y: number } | null>(null)
   /** Ein Diagramm, das gerade gezogen oder in der Größe geändert wird */
   const [dragged, setDragged] = useState<Chart | null>(null)
+  const [draggedShape, setDraggedShape] = useState<Shape | null>(null)
+  const [stroke, setStroke] = useState<number[] | null>(null)
   const [listMenu, setListMenu] = useState<{ x: number; y: number } | null>(null)
   /** Der Kommentar unter der Maus */
   const [bubble, setBubble] = useState<{ x: number; y: number; note: string } | null>(null)
@@ -99,7 +104,7 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
 
   // ---- Maße
 
-  const hiddenCols = useMemo(() => new Set(sheet.hideCols), [sheet.hideCols])
+  const hiddenCols = useMemo(() => hiddenLines(sheet, 'col'), [sheet.hideCols, sheet.groups])
   const sparkAt = useMemo(() => new Map((sheet.sparks ?? []).map((spark) => [`${spark.col},${spark.row}`, spark])), [sheet.sparks])
   const widthOf = (col: number) => (hiddenCols.has(col) ? 0 : Math.round((resize?.col === col ? resize.width : (sheet.widths[col] ?? COL_WIDTH)) * z))
   const lefts = [0]
@@ -518,7 +523,7 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
     // Ein angeklicktes Diagramm nimmt Entf und Escape an
     if (chartId && (key === 'Delete' || key === 'Backspace' || key === 'Escape')) {
       event.preventDefault()
-      if (key !== 'Escape') book.change((now) => ({ ...now, charts: now.charts?.filter((c) => c.id !== chartId) }))
+      if (key !== 'Escape') book.change((now) => ({ ...now, charts: now.charts?.filter((c) => c.id !== chartId), shapes: now.shapes?.filter((s) => s.id !== chartId) }))
       return onChart(null)
     }
 
@@ -738,16 +743,29 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
 
   const colHead = (col: number, offset: number, top?: number) =>
     hiddenCols.has(col) ? null : (
-    <div key={col} className={`col-head${col >= area.left && col <= area.right ? ' active' : ''}`} style={{ left: offset + lefts[col], width: lefts[col + 1] - lefts[col], top, height: top === undefined ? undefined : HEAD_H }} onMouseDown={(e) => onHeaderDown(e, 'col', col)}>
+    <div key={col} className={`col-head${col >= area.left && col <= area.right ? ' active' : ''}${groupAt('col', col) ? ' grouped' : ''}`} style={{ left: offset + lefts[col], width: lefts[col + 1] - lefts[col], top, height: top === undefined ? undefined : HEAD_H }} onMouseDown={(e) => onHeaderDown(e, 'col', col)}>
       {colName(col)}
+      {toggleFor('col', col)}
       <span className="col-resize" onMouseDown={(e) => onResizeDown(e, col)} onDoubleClick={() => fitColumn(col)} />
     </div>
     )
 
+  const groupAt = (axis: 'row' | 'col', n: number) => sheet.groups?.some((g) => g.axis === axis && n >= g.from && n <= g.to)
+  /** Das Plus oder Minus steht hinter der Gruppe, wie in Excel */
+  const toggleFor = (axis: 'row' | 'col', n: number) => {
+    const g = sheet.groups?.find((x) => x.axis === axis && x.to + 1 === n)
+    return g ? (
+      <button type="button" className="group-toggle" aria-label={g.collapsed ? 'Gruppe ausklappen' : 'Gruppe einklappen'} title={g.collapsed ? 'Ausklappen' : 'Einklappen'} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), book.change((now) => collapseGroups(now, 'toggle', axis, n)))}>
+        {g.collapsed ? '+' : '−'}
+      </button>
+    ) : null
+  }
+
   const rowHead = (row: number, left?: number) =>
     hidden.has(row) ? null : (
-      <div key={row} className={`row-head${row >= area.top && row <= area.bottom ? ' active' : ''}${hidden.size && filtered && row > filtered.top && row <= filtered.bottom ? ' filtered' : ''}`} style={{ top: topOf(row), height: heightOf(row), left, width: left === undefined ? undefined : HEAD_W }} onMouseDown={(e) => onHeaderDown(e, 'row', row)}>
+      <div key={row} className={`row-head${groupAt('row', row) ? ' grouped' : ''}${row >= area.top && row <= area.bottom ? ' active' : ''}${hidden.size && filtered && row > filtered.top && row <= filtered.bottom ? ' filtered' : ''}`} style={{ top: topOf(row), height: heightOf(row), left, width: left === undefined ? undefined : HEAD_W }} onMouseDown={(e) => onHeaderDown(e, 'row', row)}>
         {row + 1}
+        {toggleFor('row', row)}
       </div>
     )
 
@@ -788,6 +806,80 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       () => {
         setDragged(null)
         if (next !== chart) book.change((now) => ({ ...now, charts: now.charts?.map((c) => (c.id === chart.id ? next : c)) }))
+      }
+    )
+  }
+
+  function onShapeDown(event: ReactMouseEvent, shape: Shape, resizing: boolean) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    book.commit()
+    focusInput()
+    if (pen?.tool === 'eraser') {
+      if (shape.kind === 'ink') book.change((now) => ({ ...now, shapes: now.shapes?.filter((s) => s.id !== shape.id) }))
+      return
+    }
+    onChart(shape.id)
+    const from = { x: event.clientX, y: event.clientY }
+    let next = shape
+    followPointer(
+      (move) => {
+        const dx = (move.clientX - from.x) / z
+        const dy = (move.clientY - from.y) / z
+        next = resizing
+          ? { ...shape, w: Math.round(Math.max(8, Math.min(4000, shape.w + dx))), h: Math.round(Math.max(8, Math.min(4000, shape.h + dy))) }
+          : { ...shape, x: Math.round(Math.max(0, shape.x + dx)), y: Math.round(Math.max(0, shape.y + dy)) }
+        setDraggedShape(next)
+      },
+      () => {
+        setDraggedShape(null)
+        if (next !== shape) book.change((now) => ({ ...now, shapes: now.shapes?.map((s) => (s.id === shape.id ? next : s)) }))
+      }
+    )
+  }
+
+  /** Zeichnen mit der Maus: die Punkte werden gesammelt und am Ende zu einer Zeichnung */
+  function onDrawDown(event: ReactMouseEvent) {
+    if (event.button !== 0 || !pen || pen.tool === 'eraser') return
+    event.preventDefault()
+    event.stopPropagation()
+    book.commit()
+    const rect = body.current!.getBoundingClientRect()
+    const at = (e: { clientX: number; clientY: number }) => [(e.clientX - rect.left) / z, (e.clientY - rect.top) / z]
+    let points = at(event)
+    setStroke(points)
+    followPointer(
+      (move) => {
+        const [x, y] = at(move)
+        const [lx, ly] = points.slice(-2)
+        if (Math.hypot(x - lx, y - ly) < 1.5) return
+        points = [...points, x, y]
+        setStroke(points)
+      },
+      () => {
+        setStroke(null)
+        if (points.length < 4) points = [...points, points[0] + 0.1, points[1] + 0.1]
+        const pad = pen.width + 2
+        const xs = points.filter((_, i) => i % 2 === 0)
+        const ys = points.filter((_, i) => i % 2 === 1)
+        const x = Math.max(0, Math.min(...xs) - pad)
+        const y = Math.max(0, Math.min(...ys) - pad)
+        const w = Math.max(...xs) + pad - x
+        const h = Math.max(...ys) + pad - y
+        const shape: Shape = {
+          id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'ink',
+          x: Math.round(x),
+          y: Math.round(y),
+          w: Math.round(w),
+          h: Math.round(h),
+          stroke: pen.color,
+          width: pen.width,
+          marker: pen.tool === 'marker',
+          points: points.map((n, i) => Math.max(0, Math.min(1, i % 2 === 0 ? (n - x) / w : (n - y) / h)))
+        }
+        book.change((now) => ({ ...now, shapes: [...(now.shapes ?? []), shape].slice(-500) }))
       }
     )
   }
@@ -934,6 +1026,33 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
               </div>
             )
           })}
+          {sheet.shapes?.map((stored) => {
+            const shape = draggedShape?.id === stored.id ? draggedShape : stored
+            return (
+              <div
+                key={shape.id}
+                className={`shape-box shape-${shape.kind}${shape.id === chartId ? ' selected' : ''}${pen && pen.tool !== 'eraser' ? ' passive' : ''}${pen?.tool === 'eraser' && shape.kind === 'ink' ? ' erasable' : ''}`}
+                style={{ left: shape.x * z, top: shape.y * z, width: shape.w * z, height: shape.h * z }}
+                onMouseDown={(e) => onShapeDown(e, shape, false)}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => (e.preventDefault(), e.stopPropagation(), onChart(shape.id))}
+              >
+                <div className="shape-inner" style={{ width: shape.w, height: shape.h, transform: `scale(${z})`, transformOrigin: '0 0' }}>
+                  <ShapeView shape={shape} />
+                </div>
+                {shape.id === chartId && <span className="chart-resize" onMouseDown={(e) => onShapeDown(e, shape, true)} />}
+              </div>
+            )
+          })}
+          {pen && pen.tool !== 'eraser' && (
+            <div className="draw-layer" onMouseDown={onDrawDown}>
+              {stroke && (
+                <svg width="100%" height="100%" aria-hidden>
+                  <polyline points={stroke.reduce((text, n, i) => text + (i % 2 === 0 ? `${n * z},` : `${n * z} `), '')} fill="none" stroke={pen.color} strokeWidth={pen.width * z} strokeLinecap="round" strokeLinejoin="round" opacity={pen.tool === 'marker' ? 0.4 : 1} />
+                </svg>
+              )}
+            </div>
+          )}
           {showNotes &&
             Object.entries(sheet.cells).map(([key, cell]) => {
               if (!cell.note) return null

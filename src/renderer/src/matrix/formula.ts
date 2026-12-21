@@ -195,6 +195,7 @@ export function display(value: Value, format: Format = 'standard', decimals?: nu
 type Node =
   | { kind: 'value'; value: Value }
   | { kind: 'ref'; ref: RefToken }
+  | { kind: 'name'; name: string }
   | { kind: 'call'; name: string; args: Node[] }
   | { kind: 'sign'; node: Node; factor: number }
   | { kind: 'percent'; node: Node }
@@ -248,6 +249,8 @@ export function parse(source: string): Node {
         if (isOp('(')) (at++, expect(')'))
         return { kind: 'value', value: name === 'WAHR' || name === 'TRUE' }
       }
+      // Ein Name ohne Klammer ist ein benannter Bereich oder Wert
+      if (!isOp('(')) return { kind: 'name', name: token.value }
       expect('(')
       const args: Node[] = []
       while (!isOp(')')) {
@@ -1041,7 +1044,10 @@ export const lazy = {
 }
 
 /** Rechnet die Zellen einer Arbeitsmappe aus. Jede Zelle nur einmal. */
-export function calculator(sheets: CalcSheet[]) {
+export function calculator(sheets: CalcSheet[], names: { name: string; ref: string }[] = []) {
+  const nameRefs = new Map(names.map((n) => [n.name.toUpperCase(), n.ref]))
+  const nameTrees = new Map<string, Node>()
+  const nameBusy = new Set<string>()
   const done = new Map<string, Value>()
   const busy = new Set<string>()
   const extents = new Map<number, number>()
@@ -1106,6 +1112,20 @@ export function calculator(sheets: CalcSheet[]) {
         return node.value
       case 'ref':
         return read(node.ref, sheet)
+      case 'name': {
+        const key = node.name.toUpperCase()
+        const ref = nameRefs.get(key)
+        if (!ref) return fail('#NAME?')
+        if (nameBusy.has(key)) return fail('#ZIRKEL!')
+        let tree = nameTrees.get(key)
+        if (!tree) nameTrees.set(key, (tree = parse(ref.replace(/^=/, ''))))
+        nameBusy.add(key)
+        try {
+          return evaluate(tree, sheet)
+        } finally {
+          nameBusy.delete(key)
+        }
+      }
       case 'sign':
         return node.factor * toNumber(scalar(node.node))
       case 'percent':

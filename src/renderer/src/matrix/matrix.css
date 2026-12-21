@@ -790,3 +790,171 @@
 .matrix-print thead {
   display: table-header-group;
 }
+
+/* Namen */
+.names-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.names-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 28px;
+  align-items: center;
+  gap: 8px;
+}
+
+.names-row code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.names-empty {
+  color: var(--muted);
+  margin: 0;
+}
+
+.names-problem {
+  color: #c0392b;
+  margin: 0;
+}
+
+/* Gruppen */
+.row-head.grouped {
+  box-shadow: inset 3px 0 0 var(--pink);
+}
+
+.col-head.grouped {
+  box-shadow: inset 0 3px 0 var(--pink);
+}
+
+.group-toggle {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  line-height: 1;
+  font-size: 12px;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+
+/* Bilder, Formen und Zeichnungen */
+.shape-box {
+  position: absolute;
+  z-index: 3;
+  cursor: move;
+}
+
+.shape-box.selected {
+  outline: 2px solid var(--pink);
+}
+
+.shape-box.passive {
+  pointer-events: none;
+}
+
+
+.shape-box.erasable {
+  cursor: crosshair;
+}
+
+.shape-box.erasable:hover {
+  outline: 2px dashed #ec4647;
+}
+
+.shape-inner {
+  position: relative;
+}
+
+.shape-image {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  user-select: none;
+}
+
+.shape-svg {
+  display: block;
+  overflow: visible;
+}
+
+.shape-label,
+.shape-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow: hidden;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.shape-text {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.draw-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: crosshair;
+}
+
+.draw-layer svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.print-shape {
+  position: relative;
+  margin: 8px 0;
+  break-inside: avoid;
+}
+
+.pen-colors {
+  display: grid;
+  grid-template-columns: repeat(4, 22px);
+  gap: 4px;
+}
+
+.pen-colors .color-cell.chosen {
+  outline: 2px solid var(--pink);
+}
+
+.help-list {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.help-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) 1.4fr;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.help-row kbd,
+.help-row code {
+  font-family: inherit;
+  font-weight: 600;
+}

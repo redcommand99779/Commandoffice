@@ -1,6 +1,6 @@
 // Die Arbeitsmappe von Matrix und alles, was man mit Zellbereichen macht.
 // Nichts wird an Ort und Stelle geändert: Jede Änderung ergibt eine neue Mappe, daher geht „Rückgängig“ einfach.
-import { calculator, cellName, colIndex, mapRefs, readInput, shiftFormula, type Format, type Ref, type Value } from './formula'
+import { calculator, cellName, colIndex, functions, lazy, mapRefs, readInput, shiftFormula, type Format, type Ref, type Value } from './formula'
 
 export type Style = {
   b?: boolean
@@ -59,6 +59,28 @@ export type Page = {
 export const defaultPage: Page = { margin: 'normal', orientation: 'auto', paper: 'A4', fit: 'width', grid: false, headings: false }
 /** Ein kleines Diagramm in einer Zelle, gerechnet aus den Zahlen in data */
 export type Spark = { col: number; row: number; data: Area; type: 'line' | 'column' }
+export type ShapeKind = 'image' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'text' | 'ink'
+/** Ein Bild, eine Form, ein Textfeld oder eine Zeichnung, frei auf dem Blatt (Bildpunkte, bei 100 % Zoom) */
+export type Shape = {
+  id: string
+  kind: ShapeKind
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Bild als data:-Adresse */
+  src?: string
+  text?: string
+  fill?: string
+  stroke?: string
+  width?: number
+  /** Linie von links unten nach rechts oben */
+  flip?: boolean
+  /** Zeichnung: Punkte als x, y, x, y … zwischen 0 und 1 */
+  points?: number[]
+  /** Textmarker: durchscheinend */
+  marker?: boolean
+}
 export type PivotFn = 'sum' | 'count' | 'average' | 'max' | 'min'
 /** Woraus eine Pivot-Tabelle berechnet wird. row, col und value zählen die Spalten ab dem linken Rand von area. */
 export type Pivot = { sheet: string; area: Area; row: number; col: number | null; value: number; fn: PivotFn }
@@ -71,6 +93,9 @@ export type Sheet = {
   /** Von Hand ausgeblendete Zeilen und Spalten */
   hideRows?: number[]
   hideCols?: number[]
+  /** Gruppierte Zeilen und Spalten, einklappbar */
+  groups?: Group[]
+  shapes?: Shape[]
   merges?: Area[]
   charts?: Chart[]
   filter?: Filter
@@ -89,12 +114,54 @@ export type Sheet = {
   color?: string
   hidden?: boolean
 }
-export type Workbook = { sheets: Sheet[] }
+/** Ein Name für einen Bereich oder Wert; ref beginnt wie eine Formel mit = */
+export type NameDef = { name: string; ref: string }
+export type Workbook = { sheets: Sheet[]; names?: NameDef[] }
+
+/** Darf das ein Name sein? Kein Zellbezug, keine Funktion, nur Buchstaben, Ziffern, _ und . */
+export function nameProblem(name: string, taken: string[]): string | null {
+  if (!/^[A-Za-zÄÖÜäöüß_][A-Za-z0-9ÄÖÜäöüß_.]*$/.test(name) || name.length > 60) return 'Ein Name beginnt mit einem Buchstaben und enthält nur Buchstaben, Ziffern, _ und Punkte.'
+  if (/^[A-Za-z]{1,3}\d+$/.test(name) || /^[RrCcZzSs]\d*$/.test(name)) return 'Das sieht aus wie ein Zellbezug.'
+  if (taken.some((n) => n.toLowerCase() === name.toLowerCase())) return 'Diesen Namen gibt es schon.'
+  if (name.toUpperCase() in functions || name.toUpperCase() in lazy || ['WAHR', 'FALSCH', 'TRUE', 'FALSE'].includes(name.toUpperCase())) return 'Das ist der Name einer Funktion.'
+  return null
+}
 
 export const ROWS = 10000
 export const COLS = 100
 export const ROW_HEIGHT = 22
 export const COL_WIDTH = 88
+
+/** Zeilen oder Spalten von from bis to, zusammen einklappbar */
+export type Group = { axis: 'row' | 'col'; from: number; to: number; collapsed?: boolean }
+
+/** Alle Zeilen oder Spalten, die gerade nicht zu sehen sind: ausgeblendete und eingeklappte */
+export function hiddenLines(sheet: Sheet, axis: 'row' | 'col'): Set<number> {
+  const set = new Set<number>(axis === 'row' ? sheet.hideRows : sheet.hideCols)
+  for (const g of sheet.groups ?? []) if (g.axis === axis && g.collapsed) for (let n = g.from; n <= g.to; n++) set.add(n)
+  return set
+}
+
+export function groupLines(sheet: Sheet, axis: 'row' | 'col', from: number, to: number): Sheet {
+  const groups = sheet.groups ?? []
+  if (groups.some((g) => g.axis === axis && g.from === from && g.to === to)) return sheet
+  return { ...sheet, groups: [...groups, { axis, from, to }].slice(0, 200) }
+}
+
+/** Hebt alle Gruppen auf, die den Bereich berühren */
+export function ungroupLines(sheet: Sheet, axis: 'row' | 'col', from: number, to: number): Sheet {
+  const groups = sheet.groups?.filter((g) => !(g.axis === axis && g.from <= to && g.to >= from))
+  return { ...sheet, groups: groups?.length ? groups : undefined }
+}
+
+/** Klappt Gruppen ein oder aus. at: nur Gruppen, die direkt vor dieser Zeile oder Spalte enden */
+export function collapseGroups(sheet: Sheet, collapsed: boolean | 'toggle', axis?: 'row' | 'col', at?: number): Sheet {
+  if (!sheet.groups) return sheet
+  return {
+    ...sheet,
+    groups: sheet.groups.map((g) => ((axis === undefined || (g.axis === axis && g.to + 1 === at)) ? { ...g, collapsed: collapsed === 'toggle' ? !g.collapsed : collapsed } : g))
+  }
+}
 
 /** Blendet Zeilen oder Spalten von from bis to aus oder ein */
 export function setHidden(sheet: Sheet, axis: 'row' | 'col', from: number, to: number, hide: boolean): Sheet {
@@ -334,7 +401,7 @@ export function fill(sheet: Sheet, source: Area, target: Area): Sheet {
 /** Sortiert die Zeilen eines Bereichs nach einer Spalte; die Zellen wandern mit */
 export function sortRows(book: Workbook, index: number, area: Area, column: number, descending: boolean): Sheet {
   const sheet = book.sheets[index]
-  const value = calculator(book.sheets)
+  const value = calculator(book.sheets, book.names)
   const rank = (v: Value) => (v === null || v === '' ? 3 : typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : 2)
   const rows = Array.from({ length: area.bottom - area.top + 1 }, (_, i) => ({ row: area.top + i, key: value(index, column, area.top + i) }))
   rows.sort((a, b) => {
@@ -413,12 +480,17 @@ function shiftExtras(sheet: Sheet, axis: 'row' | 'col', at: number, count: numbe
   const freeze = sheet.freeze && frozen !== undefined && at < frozen ? { ...sheet.freeze, [axis === 'row' ? 'rows' : 'cols']: Math.max(0, frozen + Math.max(count, at - frozen)) } : sheet.freeze
   const lists = moved(sheet.lists)?.map((list) => (list.from ? { ...list, from: shiftArea(list.from, axis, at, count) ?? undefined } : list))
   const page = sheet.page?.area ? { ...sheet.page, area: shiftArea(sheet.page.area, axis, at, count) ?? undefined } : sheet.page
+  const groups = sheet.groups?.flatMap((g) => {
+    if (g.axis !== axis) return [g]
+    const shifted = shiftArea(axis === 'row' ? { left: 0, right: 0, top: g.from, bottom: g.to } : { left: g.from, right: g.to, top: 0, bottom: 0 }, axis, at, count)
+    return shifted ? [{ ...g, from: axis === 'row' ? shifted.top : shifted.left, to: axis === 'row' ? shifted.bottom : shifted.right }] : []
+  })
   const sparks = sheet.sparks?.flatMap((spark) => {
     const where = shiftArea({ left: spark.col, right: spark.col, top: spark.row, bottom: spark.row }, axis, at, count)
     const data = shiftArea(spark.data, axis, at, count)
     return where && data ? [{ ...spark, col: where.left, row: where.top, data }] : []
   })
-  return { ...sheet, merges, charts: moved(sheet.charts), rules: moved(sheet.rules), tables: moved(sheet.tables), lists, page, sparks, filter, freeze }
+  return { ...sheet, merges, charts: moved(sheet.charts), rules: moved(sheet.rules), tables: moved(sheet.tables), lists, page, sparks, groups, filter, freeze }
 }
 
 /** Pivot-Tabellen, die aus dem geänderten Blatt rechnen, behalten ihre Quelle */
@@ -496,12 +568,20 @@ export function shiftLines(book: Workbook, index: number, axis: 'row' | 'col', a
     }
     return { ...shifted, cells, widths, hideCols: moveList(sheet.hideCols) }
   })
-  return { sheets }
+  const names = book.names?.map((n) => ({ ...n, ref: mapRefs(n.ref, (token) => {
+    const target = token.sheet !== null && token.sheet.toLowerCase() === name
+    if (!target) return token
+    const a = adjust(token.a, token.b, false)
+    const b = token.b && adjust(token.b, token.a, true)
+    return a && (!token.b || b) ? { sheet: token.sheet, a, b: b || null } : null
+  }) }))
+  return { sheets, names }
 }
 
 export function renameSheet(book: Workbook, index: number, name: string): Workbook {
   const old = book.sheets[index].name.toLowerCase()
   return {
+    names: book.names?.map((n) => ({ ...n, ref: mapRefs(n.ref, (t) => (t.sheet?.toLowerCase() === old ? { sheet: name, a: t.a, b: t.b } : t)) })),
     sheets: book.sheets.map((sheet, i) => ({
       ...sheet,
       name: i === index ? name : sheet.name,
@@ -585,6 +665,33 @@ function extras(data: any): Partial<Sheet> {
   })
   if (sparks.length) result.sparks = sparks
   if (data?.protected === true) result.protected = true
+  const hex = (c: unknown) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined)
+  const shapes = list(data?.shapes).flatMap((s): Shape[] => {
+    if (!s || typeof s.id !== 'string' || !/^[\w-]{1,40}$/.test(s.id) || !['image', 'rect', 'ellipse', 'line', 'arrow', 'text', 'ink'].includes(s.kind)) return []
+    const src = typeof s.src === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(s.src) && s.src.length < 14_000_000 ? s.src : undefined
+    if (s.kind === 'image' && !src) return []
+    const points = Array.isArray(s.points) && s.points.length >= 4 && s.points.length <= 20000 && s.points.every((n: unknown) => typeof n === 'number' && n >= 0 && n <= 1) ? (s.points as number[]) : undefined
+    if (s.kind === 'ink' && !points) return []
+    return [{
+      id: s.id,
+      kind: s.kind,
+      x: size(s.x, 0, 100000, 0),
+      y: size(s.y, 0, 100000, 0),
+      w: size(s.w, 4, 4000, 100),
+      h: size(s.h, 4, 4000, 100),
+      src: s.kind === 'image' ? src : undefined,
+      text: typeof s.text === 'string' ? s.text.slice(0, 2000) : undefined,
+      fill: hex(s.fill),
+      stroke: hex(s.stroke),
+      width: size(s.width, 1, 40, 2),
+      flip: s.flip === true,
+      points: s.kind === 'ink' ? points : undefined,
+      marker: s.marker === true
+    }]
+  })
+  if (shapes.length) result.shapes = shapes
+  const groups = list(data?.groups).flatMap((g): Group[] => ((g?.axis === 'row' || g?.axis === 'col') && whole(g.from, g.axis === 'row' ? ROWS : COLS) && whole(g.to, g.axis === 'row' ? ROWS : COLS) && g.from <= g.to ? [{ axis: g.axis, from: g.from, to: g.to, collapsed: g.collapsed === true }] : []))
+  if (groups.length) result.groups = groups
   if (typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) result.color = data.color
   if (data?.hidden === true) result.hidden = true
 
@@ -642,7 +749,11 @@ export function normalizeWorkbook(value: unknown): Workbook {
           unlocked: s.unlocked === true
         }
       : undefined
+  const names = (Array.isArray(data.names) ? data.names.slice(0, 500) : []).flatMap((n: any): NameDef[] =>
+    n && typeof n.name === 'string' && typeof n.ref === 'string' && n.ref.startsWith('=') && n.ref.length < 500 && !nameProblem(n.name, []) ? [{ name: n.name, ref: n.ref }] : []
+  )
   return {
+    ...(names.length && { names }),
     sheets: data.sheets.map((sheet: any, i) => {
       const cells: Record<string, Cell> = {}
       for (const [key, cell] of Object.entries<any>(sheet?.cells ?? {})) {
@@ -656,4 +767,38 @@ export function normalizeWorkbook(value: unknown): Workbook {
       return { name, cells, widths, ...extras(sheet) }
     })
   }
+}
+
+/**
+ * Zielwertsuche: ändert die Zelle change, bis die Formel in target den Wert goal ergibt.
+ * Gibt den gefundenen Wert zurück oder null, wenn es keine Lösung gibt.
+ */
+export function goalSeek(book: Workbook, index: number, target: { col: number; row: number }, goal: number, change: { col: number; row: number }): number | null {
+  const key = cellName(change.col, change.row)
+  const original = book.sheets[index].cells[key]
+  const text = (x: number) => Number(x.toPrecision(15)).toFixed(10).replace(/\.?0+$/, '').replace('.', ',')
+  const miss = (x: number): number | null => {
+    const sheets = book.sheets.map((s, i) => (i === index ? withCells(s, [[key, { ...original, v: text(x) }]]) : s))
+    const v = calculator(sheets, book.names)(index, target.col, target.row)
+    return typeof v === 'number' && Number.isFinite(v) ? v - goal : null
+  }
+  const start = readInput(original?.v ?? '').value
+  let x0 = typeof start === 'number' ? start : 0
+  let x1 = x0 + (Math.abs(x0) > 1 ? Math.abs(x0) * 0.1 : 1)
+  let f0 = miss(x0)
+  if (f0 === null) return null
+  const close = (f: number) => Math.abs(f) <= 1e-9 * Math.max(1, Math.abs(goal))
+  if (close(f0)) return x0
+  for (let i = 0; i < 80; i++) {
+    const f1 = miss(x1)
+    if (f1 === null) return null
+    if (close(f1)) return Number(x1.toPrecision(12))
+    if (f1 === f0) return null
+    const x2: number = x1 - (f1 * (x1 - x0)) / (f1 - f0)
+    if (!Number.isFinite(x2) || Math.abs(x2) > 1e15) return null
+    x0 = x1
+    f0 = f1
+    x1 = x2
+  }
+  return null
 }

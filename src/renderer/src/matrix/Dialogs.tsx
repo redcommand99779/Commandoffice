@@ -1,8 +1,8 @@
 // Die kleinen Fenster für Auswahlliste, Kommentar und Pivot-Tabelle
 import { useEffect, useState, type ReactNode } from 'react'
-import { colName } from './formula'
+import { colName, functions, lazy, parse } from './formula'
 import { pivotFns } from './pivot'
-import type { Area, PivotFn } from './model'
+import { nameProblem, type Area, type NameDef, type PivotFn } from './model'
 
 function Dialog(props: { title: string; ready: boolean; onClose: () => void; onOk: () => void; children: ReactNode }) {
   // Escape schließt das Fenster auch dann, wenn der Fokus verloren ging
@@ -153,6 +153,141 @@ export function SplitDialog({ onClose, onApply }: { onClose: () => void; onApply
           ))}
         </select>
       </label>
+    </Dialog>
+  )
+}
+
+export function NamesDialog({ names, suggestion, onClose, onApply }: { names: NameDef[]; suggestion: string; onClose: () => void; onApply: (names: NameDef[]) => void }) {
+  const [list, setList] = useState(names)
+  const [name, setName] = useState('')
+  const [ref, setRef] = useState(suggestion)
+  const [problem, setProblem] = useState('')
+
+  function add() {
+    const wrong = nameProblem(name.trim(), list.map((n) => n.name))
+    if (wrong) return setProblem(wrong)
+    if (!ref.trim()) return setProblem('Gib einen Bezug oder einen Wert an.')
+    try {
+      parse(ref.trim().replace(/^=/, ''))
+    } catch {
+      return setProblem('Dieser Bezug ist keine gültige Formel.')
+    }
+    setList([...list, { name: name.trim(), ref: ref.trim().startsWith('=') ? ref.trim() : `=${ref.trim()}` }])
+    setName('')
+    setProblem('')
+  }
+
+  return (
+    <Dialog title="Namen" ready onClose={onClose} onOk={() => onApply(list)}>
+      <div className="names-list">
+        {list.length === 0 && <p className="names-empty">Noch keine Namen.</p>}
+        {list.map((n) => (
+          <div key={n.name} className="names-row">
+            <strong>{n.name}</strong>
+            <code>{n.ref}</code>
+            <button type="button" aria-label={`Name ${n.name} löschen`} title="Name löschen" onClick={() => setList(list.filter((x) => x !== n))}>
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
+      <label>
+        Neuer Name
+        <input autoFocus data-keep aria-label="Neuer Name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
+      </label>
+      <label>
+        Bezieht sich auf
+        <input data-keep aria-label="Bezug" value={ref} onChange={(e) => setRef(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
+      </label>
+      {problem && <p className="names-problem">{problem}</p>}
+      <button type="button" aria-label="Name hinzufügen" onClick={add}>
+        Hinzufügen
+      </button>
+    </Dialog>
+  )
+}
+
+export function GoalDialog({ target, onClose, onApply }: { target: string; onClose: () => void; onApply: (target: string, goal: number, change: string) => void }) {
+  const [cell, setCell] = useState(target)
+  const [goal, setGoal] = useState('')
+  const [change, setChange] = useState('')
+  const value = Number(goal.replace(',', '.'))
+  const valid = /^[A-Za-z]{1,2}\d{1,5}$/.test(cell.trim()) && /^[A-Za-z]{1,2}\d{1,5}$/.test(change.trim()) && goal.trim() !== '' && Number.isFinite(value)
+  return (
+    <Dialog title="Zielwertsuche" ready={valid} onClose={onClose} onOk={() => onApply(cell.trim().toUpperCase(), value, change.trim().toUpperCase())}>
+      <label>
+        Zielzelle (mit einer Formel)
+        <input data-keep aria-label="Zielzelle" value={cell} onFocus={(e) => e.target.select()} onChange={(e) => setCell(e.target.value)} />
+      </label>
+      <label>
+        Zielwert
+        <input autoFocus data-keep aria-label="Zielwert" value={goal} onChange={(e) => setGoal(e.target.value)} />
+      </label>
+      <label>
+        Veränderbare Zelle
+        <input data-keep aria-label="Veränderbare Zelle" value={change} onChange={(e) => setChange(e.target.value)} />
+      </label>
+    </Dialog>
+  )
+}
+
+export function ShapeTextDialog({ initial, onClose, onApply }: { initial: string; onClose: () => void; onApply: (text: string) => void }) {
+  const [text, setText] = useState(initial)
+  return (
+    <Dialog title="Text der Form" ready onClose={onClose} onOk={() => onApply(text)}>
+      <textarea autoFocus data-keep aria-label="Text der Form" rows={4} value={text} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} />
+    </Dialog>
+  )
+}
+
+const shortcuts: [string, string][] = [
+  ['Strg+C / X / V', 'Kopieren, Ausschneiden, Einfügen'],
+  ['Strg+Z / Y', 'Rückgängig, Wiederholen'],
+  ['Strg+B / I / U', 'Fett, Kursiv, Unterstrichen'],
+  ['Strg+F / H', 'Suchen, Ersetzen'],
+  ['Strg+S', 'Speichern'],
+  ['Strg+P', 'Drucken'],
+  ['Strg+Pfeil', 'Zum Rand des Datenbereichs springen'],
+  ['Strg+A', 'Alles markieren'],
+  ['Strg+Eingabe', 'Eingabe in alle markierten Zellen schreiben'],
+  ['Strg+Klick auf einen Link', 'Den Link öffnen'],
+  ['F2', 'Zelle bearbeiten'],
+  ['F4', 'Beim Bearbeiten: Bezug mit $ festsetzen'],
+  ['Umschalt+F2', 'Kommentar schreiben'],
+  ['Alt+Pfeil unten', 'Auswahlliste öffnen'],
+  ['Entf', 'Inhalt löschen'],
+  ['Tab / Umschalt+Tab', 'Zur nächsten oder vorigen Zelle'],
+  ['Strg+Mausrad', 'Zoomen']
+]
+
+export function HelpDialog({ kind, onClose }: { kind: 'keys' | 'functions'; onClose: () => void }) {
+  const [search, setSearch] = useState('')
+  const all = Object.entries({ ...functions, ...lazy }).map(([name, fn]) => ({ name, hint: fn.hint, group: fn.group }))
+  const found = all.filter((f) => !search.trim() || f.hint.toLowerCase().includes(search.trim().toLowerCase()) || f.group.toLowerCase().includes(search.trim().toLowerCase()))
+  return (
+    <Dialog title={kind === 'keys' ? 'Tastenkürzel' : 'Funktionen'} ready onClose={onClose} onOk={onClose}>
+      {kind === 'keys' ? (
+        <div className="help-list">
+          {shortcuts.map(([keys, what]) => (
+            <div key={keys} className="help-row">
+              <kbd>{keys}</kbd>
+              <span>{what}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <input autoFocus data-keep aria-label="Funktion suchen" placeholder="Suchen" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="help-list">
+            {found.map((f) => (
+              <div key={f.name} className="help-row">
+                <code>{f.hint}</code>
+                <span>{f.group}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </Dialog>
   )
 }

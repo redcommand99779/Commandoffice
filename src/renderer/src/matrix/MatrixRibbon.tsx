@@ -6,6 +6,17 @@ import {
   ArrowDown20Regular,
   ArrowRight20Regular,
   ArrowSync24Regular,
+  CursorClick24Regular,
+  Eraser24Regular,
+  Highlight24Regular,
+  Image24Regular,
+  Keyboard24Regular,
+  PaintBucket24Regular,
+  Pen24Regular,
+  Shapes24Regular,
+  Target24Regular,
+  TextIndentIncrease24Regular,
+  Tag24Regular,
   Color32Regular,
   DataBarVertical24Regular,
   DataTrending24Regular,
@@ -62,9 +73,10 @@ import { useTheme } from '../theme'
 import { Button, Check, Group, Rows } from '../ui'
 import { functions, lazy, type Format } from './formula'
 import { cellStyles, tableStyles } from './features'
-import type { Chart, ChartType, Page, RuleKind, Style, TableStyle } from './model'
+import type { Pen } from './Shapes'
+import type { Chart, ChartType, Page, RuleKind, Shape, Style, TableStyle } from './model'
 
-export type Tab = 'Start' | 'Einfügen' | 'Seitenlayout' | 'Formeln' | 'Daten' | 'Überprüfen' | 'Ansicht'
+export type Tab = 'Start' | 'Einfügen' | 'Zeichnen' | 'Seitenlayout' | 'Formeln' | 'Daten' | 'Überprüfen' | 'Ansicht' | 'Hilfe'
 
 const fonts = ['Calibri', 'Arial', 'Segoe UI', 'Times New Roman', 'Georgia', 'Verdana', 'Courier New', 'Consolas']
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
@@ -119,6 +131,22 @@ export type RibbonActions = {
   showAll: () => void
   frozen: boolean
   freeze: (kind: 'here' | 'row' | 'col' | 'none') => void
+  shape: Shape | undefined
+  insertShape: (kind: Shape['kind']) => void
+  insertImage: () => void
+  setShape: (patch: Partial<Shape>) => void
+  removeShape: () => void
+  shapeOrder: (front: boolean) => void
+  editShapeText: () => void
+  pen: Pen | null
+  setPen: (pen: Pen | null) => void
+  showHelp: (kind: 'keys' | 'functions') => void
+  goalSeek: () => void
+  outline: (kind: 'rows' | 'cols' | 'ungroup' | 'collapse' | 'expand') => void
+  hasGroups: boolean
+  names: string[]
+  editNames: () => void
+  useName: (name: string) => void
   cellStyle: (key: string) => void
   hasLink: boolean
   editLink: () => void
@@ -171,6 +199,14 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
     </label>
   )
 }
+
+const shapeKinds: [Shape['kind'], string][] = [
+  ['rect', 'Rechteck'],
+  ['ellipse', 'Ellipse'],
+  ['line', 'Linie'],
+  ['arrow', 'Pfeil'],
+  ['text', 'Textfeld']
+]
 
 const chartTypes: [ChartType, string, ReactNode][] = [
   ['column', 'Säulen', <DataBarVertical32Regular />],
@@ -235,6 +271,42 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
       }
     </Menu>
   )
+
+  if (tab === 'Zeichnen') {
+    const pen = actions.pen
+    const inks = ['#1d1236', '#ec4647', '#f47230', '#f2a600', '#008a17', '#257de0', '#6a4ce2', '#ff3fb4']
+    return (
+      <div className="ribbon">
+        <Group label="Werkzeuge">
+          <Button title="Nicht zeichnen, Objekte auswählen" big icon={<CursorClick24Regular fontSize={32} />} label="Auswählen" active={!pen} onClick={() => actions.setPen(null)} />
+          <Button title="Stift" big icon={<Pen24Regular fontSize={32} />} label="Stift" active={pen?.tool === 'pen'} onClick={() => actions.setPen({ tool: 'pen', color: pen?.color ?? '#1d1236', width: pen?.tool === 'pen' ? pen.width : 3 })} />
+          <Button title="Textmarker" big icon={<Highlight24Regular fontSize={32} />} label="Textmarker" active={pen?.tool === 'marker'} onClick={() => actions.setPen({ tool: 'marker', color: pen && pen.tool !== 'eraser' ? pen.color : '#f2a600', width: 14 })} />
+          <Button title="Radierer: eine Zeichnung anklicken löscht sie" big icon={<Eraser24Regular fontSize={32} />} label="Radierer" active={pen?.tool === 'eraser'} onClick={() => actions.setPen({ tool: 'eraser', color: '#000000', width: 1 })} />
+        </Group>
+        <Group label="Farbe">
+          <div className="pen-colors">
+            {inks.map((color) => (
+              <button key={color} type="button" className={`color-cell${pen?.color === color ? ' chosen' : ''}`} style={{ background: color }} aria-label={`Stiftfarbe ${color}`} title={color} disabled={!pen || pen.tool === 'eraser'} onMouseDown={(e) => e.preventDefault()} onClick={() => pen && actions.setPen({ ...pen, color })} />
+            ))}
+          </div>
+        </Group>
+        <Group label="Stärke">
+          <Choice label="Strichstärke" value={String(pen?.width ?? 3)} options={['1', '2', '3', '5', '8', '14', '22'].map((n) => [n, `${n} px`] as [string, string])} onChange={(n) => pen && pen.tool !== 'eraser' && actions.setPen({ ...pen, width: Number(n) })} />
+        </Group>
+      </div>
+    )
+  }
+
+  if (tab === 'Hilfe') {
+    return (
+      <div className="ribbon">
+        <Group label="Hilfe">
+          <Button title="Alle Tastenkürzel von Matrix" big icon={<Keyboard24Regular fontSize={32} />} label="Tastenkürzel" onClick={() => actions.showHelp('keys')} />
+          <Button title="Alle Funktionen mit ihren Angaben" big icon={<MathFormula32Regular />} label="Funktionen" onClick={() => actions.showHelp('functions')} />
+        </Group>
+      </div>
+    )
+  }
 
   if (tab === 'Seitenlayout') {
     const page = actions.page
@@ -308,6 +380,30 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
         <Group label="Tabellen">
           <Button title="Pivot-Tabelle aus der Liste erstellen" big icon={<TableSimple32Regular />} label="Pivot-Tabelle" onClick={actions.newPivot} />
         </Group>
+        <Group label="Illustrationen">
+          <Button title="Ein Bild aus einer Datei einfügen" big icon={<Image24Regular fontSize={32} />} label="Bild" onClick={actions.insertImage} />
+          <Menu trigger={(open, toggle) => <Button title="Formen und Textfelder" big icon={<Shapes24Regular fontSize={32} />} label="Formen" active={open} onClick={toggle} />}>
+            {(close) =>
+              shapeKinds.map(([kind, label]) => <MenuItem key={kind} label={label} onClick={() => (close(), actions.insertShape(kind))} />)
+            }
+          </Menu>
+        </Group>
+        {actions.shape && actions.shape.kind !== 'ink' && (
+          <Group label="Ausgewählte Form">
+            <Rows>
+              {actions.shape.kind !== 'image' && actions.shape.kind !== 'line' && actions.shape.kind !== 'arrow' && <ColorMenu title="Füllfarbe der Form" icon={<PaintBucket24Regular />} value={actions.shape.fill} onPick={(fill) => actions.setShape({ fill })} />}
+              {actions.shape.kind !== 'image' && <ColorMenu title="Linien- und Textfarbe der Form" icon={<Pen24Regular />} value={actions.shape.stroke} onPick={(stroke) => actions.setShape({ stroke })} />}
+              {actions.shape.kind !== 'image' && actions.shape.kind !== 'text' && (
+                <Choice label="Linienstärke" value={String(actions.shape.width ?? 2)} options={['1', '2', '3', '5', '8'].map((n) => [n, `${n} px`] as [string, string])} onChange={(n) => actions.setShape({ width: Number(n) })} />
+              )}
+            </Rows>
+            {actions.shape.kind !== 'line' && actions.shape.kind !== 'arrow' && <Button title="Text der Form ändern" label={actions.shape.kind === 'image' ? 'Beschreibung' : 'Text…'} onClick={actions.editShapeText} />}
+            {(actions.shape.kind === 'line' || actions.shape.kind === 'arrow') && <Button title="Linie spiegeln" label="Spiegeln" onClick={() => actions.setShape({ flip: !actions.shape!.flip })} />}
+            <Button title="Form nach vorne" label="Nach vorne" onClick={() => actions.shapeOrder(true)} />
+            <Button title="Form nach hinten" label="Nach hinten" onClick={() => actions.shapeOrder(false)} />
+            <Button title="Form löschen" label="Form löschen" onClick={actions.removeShape} />
+          </Group>
+        )}
         <Group label="Hyperlinks">
           <Button title="Link in die Zelle einfügen (Strg+Klick öffnet ihn)" big icon={<Link24Regular fontSize={32} />} label="Link" active={actions.hasLink} onClick={actions.editLink} />
           <Button title="Link entfernen" label="Link entfernen" disabled={!actions.hasLink} onClick={actions.removeLink} />
@@ -360,6 +456,12 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
             </Menu>
           ))}
         </Group>
+        <Group label="Definierte Namen">
+          <Button title="Namen verwalten und neue Namen für die Markierung festlegen" big icon={<Tag24Regular fontSize={32} />} label="Namen" onClick={actions.editNames} />
+          <Menu trigger={(open, toggle) => <Button title="Namen in der Formel verwenden" label="In Formel ▾" active={open} disabled={!actions.names.length} onClick={toggle} />}>
+            {(close) => actions.names.map((name) => <MenuItem key={name} label={name} onClick={() => (close(), actions.useName(name))} />)}
+          </Menu>
+        </Group>
         <Group label="Formelüberwachung">
           <Check label="Formeln anzeigen" checked={actions.showFormulas} onChange={actions.setShowFormulas} />
         </Group>
@@ -375,6 +477,16 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
           <Button title="Absteigend sortieren" big icon={<TextSortDescending24Regular />} label="Z bis A" onClick={() => actions.sort(true)} />
           <Button title="Filtern" big icon={<Filter32Regular />} label="Filtern" active={actions.filtering} onClick={actions.toggleFilter} />
           <Button title="Alle Zeilen wieder anzeigen" big icon={<FilterDismiss24Regular fontSize={32} />} label="Alle anzeigen" disabled={!actions.filtered} onClick={actions.showAll} />
+        </Group>
+        <Group label="Gliederung">
+          <Button title="Markierte Zeilen gruppieren" big icon={<TextIndentIncrease24Regular fontSize={32} />} label="Zeilen gruppieren" onClick={() => actions.outline('rows')} />
+          <Button title="Markierte Spalten gruppieren" big icon={<TextIndentIncrease24Regular fontSize={32} />} label="Spalten gruppieren" onClick={() => actions.outline('cols')} />
+          <Button title="Gruppierung der Markierung aufheben" label="Gruppierung aufheben" disabled={!actions.hasGroups} onClick={() => actions.outline('ungroup')} />
+          <Button title="Alle Gruppen einklappen" label="Alle einklappen" disabled={!actions.hasGroups} onClick={() => actions.outline('collapse')} />
+          <Button title="Alle Gruppen ausklappen" label="Alle ausklappen" disabled={!actions.hasGroups} onClick={() => actions.outline('expand')} />
+        </Group>
+        <Group label="Prognose">
+          <Button title="Zielwertsuche: eine Zelle so ändern, dass eine Formel einen Zielwert ergibt" big icon={<Target24Regular fontSize={32} />} label="Zielwertsuche" onClick={actions.goalSeek} />
         </Group>
         <Group label="Datentools">
           <Button title="Auswahlliste für die Markierung" big icon={<List24Regular fontSize={32} />} label="Auswahlliste" active={actions.hasList} onClick={actions.editList} />

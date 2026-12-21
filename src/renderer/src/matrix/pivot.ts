@@ -33,7 +33,7 @@ export function buildPivot(book: Workbook, pivot: Pivot): { cells: Record<string
   const index = book.sheets.findIndex((s) => s.name.toLowerCase() === pivot.sheet.toLowerCase())
   if (index < 0) return null
   const sheet = book.sheets[index]
-  const calculate = calculator(book.sheets)
+  const calculate = calculator(book.sheets, book.names)
   const value = (col: number, row: number) => calculate(index, col, row)
   const area = filterArea(sheet, { area: pivot.area, excluded: {} })
   const text = (offset: number, row: number) => shownText(sheet, value, area.left + offset, row)

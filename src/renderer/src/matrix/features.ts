@@ -1,6 +1,6 @@
 // Was aus den Zellen berechnet wird: Filter, bedingte Formatierung und die Daten für Diagramme
 import { cellName, display, readInput, type Value } from './formula'
-import { inside, ROWS, type Area, type DropList, type Style, type Filter, type Rule, type Sheet, type TableStyle } from './model'
+import { hiddenLines, inside, ROWS, type Area, type DropList, type Style, type Filter, type Rule, type Sheet, type TableStyle } from './model'
 
 export type ValueAt = (col: number, row: number) => Value
 
@@ -24,7 +24,7 @@ export function filterArea(sheet: Sheet, filter: Filter): Area {
 }
 
 export function hiddenRows(sheet: Sheet, value: ValueAt): Set<number> {
-  const hidden = new Set<number>(sheet.hideRows)
+  const hidden = hiddenLines(sheet, 'row')
   if (!sheet.filter) return hidden
   const columns = Object.entries(sheet.filter.excluded).map(([col, values]) => [Number(col), new Set(values)] as const)
   if (!columns.some(([, values]) => values.size)) return hidden

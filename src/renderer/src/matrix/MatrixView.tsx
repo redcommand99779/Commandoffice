@@ -8,12 +8,14 @@ import { showSettings } from '../settings'
 import { Button } from '../ui'
 import { fileName } from '../useDocument'
 import ChartSvg from './Chart'
-import { LinkDialog, ListDialog, NoteDialog, NumberDialog, PivotDialog, SplitDialog, type PivotChoice } from './Dialogs'
+import { GoalDialog, HelpDialog, LinkDialog, ShapeTextDialog, ListDialog, NamesDialog, NoteDialog, NumberDialog, PivotDialog, SplitDialog, type PivotChoice } from './Dialogs'
 import { cellStyles, chartData, filterArea, hiddenRows, listAt, marks } from './features'
-import { calculator, cellName, colIndex, colName, display, isError } from './formula'
+import { calculator, cellName, colIndex, colName, display, isError, parse, writeSheet } from './formula'
 import Grid, { fontPx, textWidth, type Clipboard } from './Grid'
 import MatrixRibbon, { type RibbonActions, type Tab } from './MatrixRibbon'
-import { bounded, clear, COL_WIDTH, COLS, defaultPage, extent, fill, inside, merge, mergeAt, newSheet, overlaps, position, region, renameSheet, ROW_HEIGHT, ROWS, removeDuplicates, sameArea, setHeight, setHidden, setStyle, shiftLines, sortRows, splitText, unmerge, used, withCells, type Area, type Chart, type ChartType, type Page, type Pivot, type RuleKind, type Sheet, type Spark, type Style, type TableStyle } from './model'
+import type { Pen } from './Shapes'
+import ShapeView from './Shapes'
+import { bounded, clear, COL_WIDTH, COLS, defaultPage, extent, fill, inside, merge, mergeAt, collapseGroups, goalSeek, groupLines, hiddenLines, nameProblem, newSheet, overlaps, position, region, renameSheet, ROW_HEIGHT, ROWS, removeDuplicates, sameArea, setHeight, setHidden, setStyle, shiftLines, sortRows, splitText, ungroupLines, unmerge, used, withCells, type Area, type Chart, type ChartType, type NameDef, type Page, type Pivot, type RuleKind, type Shape, type Sheet, type Spark, type Style, type TableStyle } from './model'
 import { buildPivot } from './pivot'
 import RuleDialog, { type NewRule } from './RuleDialog'
 import type { WorkbookActions } from './useWorkbook'
@@ -27,7 +29,7 @@ type Props = {
   onOpen: (path?: string) => void
 }
 
-const tabs: Tab[] = ['Start', 'Einfügen', 'Seitenlayout', 'Formeln', 'Daten', 'Überprüfen', 'Ansicht']
+const tabs: Tab[] = ['Start', 'Einfügen', 'Zeichnen', 'Seitenlayout', 'Formeln', 'Daten', 'Überprüfen', 'Ansicht', 'Hilfe']
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
 const number = (value: number) => display(Number(value.toPrecision(12)))
 
@@ -43,12 +45,14 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   const [replacement, setReplacement] = useState('')
   const [name, setName] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ index: number; name: string } | null>(null)
+  const [pen, setPen] = useState<Pen | null>(null)
+  const [helpKind, setHelpKind] = useState<'keys' | 'functions' | null>(null)
   const [tabMenu, setTabMenu] = useState<{ index: number; x: number; y: number } | null>(null)
   const [printing, setPrinting] = useState<'paper' | 'pdf' | null>(null)
   const [painting, setPainting] = useState(false)
   const [chartId, setChartId] = useState<string | null>(null)
   const [ruleKind, setRuleKind] = useState<RuleKind | null>(null)
-  const [dialog, setDialog] = useState<'list' | 'note' | 'pivot' | 'height' | 'width' | 'link' | 'split' | null>(null)
+  const [dialog, setDialog] = useState<'list' | 'note' | 'pivot' | 'height' | 'width' | 'link' | 'split' | 'names' | 'goal' | 'shapeText' | null>(null)
   const [pivotSource, setPivotSource] = useState<Area | null>(null)
   const [showNotes, setShowNotes] = useState(false)
 
@@ -60,7 +64,7 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   /** Verhindert, dass das Verlassen des Namensfelds eines Blatts ein zweites Mal umbenennt */
   const naming = useRef(false)
 
-  const values = useMemo(() => calculator(book.book.sheets), [book.book])
+  const values = useMemo(() => calculator(book.book.sheets, book.book.names), [book.book])
   const activeKey = cellName(anchor.col, anchor.row)
   const style = sheet.cells[activeKey]?.s ?? {}
   const title = book.path ? fileName(book.path) : 'Mappe'
@@ -251,6 +255,75 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   function setChart(patch: Partial<Chart>) {
     book.commit()
     book.change((now) => ({ ...now, charts: now.charts?.map((c) => (c.id === chartId ? { ...c, ...patch } : c)) }))
+  }
+
+  // ---- Bilder, Formen, Zeichnungen
+
+  const shape = sheet.shapes?.find((s) => s.id === chartId)
+
+  /** Wohin eine neue Form kommt: ins sichtbare Feld, mehrere leicht versetzt */
+  function freeSpot() {
+    let x = 40
+    let y = 40
+    while (sheet.shapes?.some((s) => Math.abs(s.x - x) < 16 && Math.abs(s.y - y) < 16)) (x += 24), (y += 24)
+    return { x, y }
+  }
+
+  function addShape(next: Omit<Shape, 'id' | 'x' | 'y'>) {
+    const made: Shape = { ...freeSpot(), ...next, id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }
+    book.change((now) => ({ ...now, shapes: [...(now.shapes ?? []), made].slice(-500) }))
+    setChartId(made.id)
+  }
+
+  function insertShape(kind: Shape['kind']) {
+    act(() => {
+      const base = { stroke: '#d6006e', width: 2 }
+      if (kind === 'rect') addShape({ kind, w: 160, h: 90, ...base, fill: '#ffe3f1' })
+      else if (kind === 'ellipse') addShape({ kind, w: 150, h: 100, ...base, fill: '#e3f0ff', stroke: '#257de0' })
+      else if (kind === 'line' || kind === 'arrow') addShape({ kind, w: 140, h: 60, ...base })
+      else addShape({ kind: 'text', w: 180, h: 60, text: 'Text', stroke: '#1d1236', fill: '#fff8c5' })
+    })
+  }
+
+  async function insertImage() {
+    book.commit()
+    let src: string | null = null
+    try {
+      src = await window.api.pickImage()
+    } catch {
+      return void window.api.showError('Dieses Bild geht nicht. Es muss ein PNG, JPG, GIF oder WebP unter 10 MB sein.')
+    }
+    if (!src) return
+    const picture = new Image()
+    picture.onload = () => {
+      const scale = Math.min(1, 400 / picture.naturalWidth, 300 / picture.naturalHeight)
+      act(() => addShape({ kind: 'image', src: src!, w: Math.max(8, Math.round(picture.naturalWidth * scale)), h: Math.max(8, Math.round(picture.naturalHeight * scale)) }))
+    }
+    picture.onerror = () => void window.api.showError('Dieses Bild lässt sich nicht öffnen.')
+    picture.src = src
+  }
+
+  function setShape(patch: Partial<Shape>) {
+    book.commit()
+    book.change((now) => ({ ...now, shapes: now.shapes?.map((s) => (s.id === chartId ? { ...s, ...patch } : s)) }))
+  }
+
+  function removeShape() {
+    act(() => {
+      book.change((now) => ({ ...now, shapes: now.shapes?.filter((s) => s.id !== chartId) }))
+      setChartId(null)
+    })
+  }
+
+  function shapeOrder(front: boolean) {
+    act(() =>
+      book.change((now) => {
+        const mine = now.shapes?.find((s) => s.id === chartId)
+        if (!mine || !now.shapes) return now
+        const others = now.shapes.filter((s) => s !== mine)
+        return { ...now, shapes: front ? [...others, mine] : [mine, ...others] }
+      })
+    )
   }
 
   function removeChart() {
@@ -448,6 +521,29 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
     })
   }
 
+  function outline(kind: 'rows' | 'cols' | 'ungroup' | 'collapse' | 'expand') {
+    act(() => {
+      if (kind === 'rows') return book.change((now) => groupLines(now, 'row', area.top, Math.min(area.bottom, ROWS - 1)))
+      if (kind === 'cols') return book.change((now) => groupLines(now, 'col', area.left, area.right))
+      if (kind === 'ungroup') return book.change((now) => ungroupLines(ungroupLines(now, 'row', area.top, area.bottom), 'col', area.left, area.right))
+      book.change((now) => collapseGroups(now, kind === 'collapse'))
+    })
+  }
+
+  function seekGoal(target: string, goal: number, change: string) {
+    setDialog(null)
+    const pos = (name: string) => ({ col: colIndex(name.replace(/\d+/, '')), row: Number(name.replace(/\D+/, '')) - 1 })
+    const to = pos(target)
+    const from = pos(change)
+    if (to.col >= COLS || from.col >= COLS || to.row >= ROWS || from.row >= ROWS || to.row < 0 || from.row < 0) return void window.api.showError('Diese Zelle gibt es nicht.')
+    if (!(sheet.cells[target]?.v ?? '').startsWith('=')) return void window.api.showError('In der Zielzelle muss eine Formel stehen.')
+    if ((sheet.cells[change]?.v ?? '').startsWith('=')) return void window.api.showError('Die veränderbare Zelle darf keine Formel enthalten.')
+    const found = goalSeek(book.book, sheetIndex, to, goal, from)
+    if (found === null) return void window.api.showInfo('Für diesen Zielwert wurde keine Lösung gefunden.')
+    act(() => book.change((now) => withCells(now, [[change, { ...now.cells[change], v: String(found).replace('.', ',') }]])))
+    void window.api.showInfo(`Lösung gefunden: ${change} = ${display(found)}`)
+  }
+
   function split(separator: string) {
     setDialog(null)
     act(() => book.change((now) => splitText(now, bounded(now, area), separator)))
@@ -469,7 +565,12 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
       if (kind === 'fitRows') return book.change((now) => setHeight(now, area.top, lastRowOf(), null))
       if (kind === 'hideRows') return book.change((now) => setHidden(now, 'row', area.top, Math.min(area.bottom, ROWS - 1), true))
       if (kind === 'hideCols') return book.change((now) => setHidden(now, 'col', area.left, lastColOf(), true))
-      if (kind === 'unhide') return book.change((now) => setHidden(setHidden(now, 'row', area.top, Math.min(area.bottom, ROWS - 1), false), 'col', area.left, lastColOf(), false))
+      if (kind === 'unhide')
+        return book.change((now) => {
+          const open = setHidden(setHidden(now, 'row', area.top, Math.min(area.bottom, ROWS - 1), false), 'col', area.left, lastColOf(), false)
+          // Eingeklappte Gruppen in der Markierung klappen auf
+          return { ...open, groups: open.groups?.map((g) => (g.collapsed && (g.axis === 'row' ? g.from <= area.bottom && g.to >= area.top : g.from <= area.right && g.to >= area.left) ? { ...g, collapsed: false } : g)) }
+        })
       // Optimale Spaltenbreite: so breit wie der längste Eintrag
       const widths = { ...sheet.widths }
       for (let col = area.left; col <= lastColOf(); col++) {
@@ -498,6 +599,22 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   const setPage = (patch: Partial<Page>) => act(() => book.change((now) => ({ ...now, page: { ...(now.page ?? defaultPage), ...patch } })))
 
   const actions: RibbonActions = {
+    shape,
+    insertShape,
+    insertImage,
+    setShape,
+    removeShape,
+    shapeOrder,
+    editShapeText: () => act(() => setDialog('shapeText')),
+    pen,
+    setPen,
+    showHelp: setHelpKind,
+    outline,
+    goalSeek: () => act(() => setDialog('goal')),
+    hasGroups: !!sheet.groups?.length,
+    names: (book.book.names ?? []).map((n) => n.name),
+    editNames: () => act(() => setDialog('names')),
+    useName: useNameInFormula,
     cellStyle,
     hasLink: !!style.link,
     editLink: () => act(() => setDialog('link')),
@@ -708,11 +825,51 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
 
   // ---- Namensfeld und Bearbeitungsleiste
 
+  /** Der Bezug der Markierung als Name-Bezug, zum Beispiel =Tabelle1!$A$1:$B$5 */
+  function selectionRef() {
+    const cell = (col: number, row: number) => `$${colName(col)}$${row + 1}`
+    const one = area.left === area.right && area.top === area.bottom
+    return `=${writeSheet(sheet.name)}!${cell(area.left, area.top)}${one ? '' : `:${cell(area.right, area.bottom)}`}`
+  }
+
+  function setNames(names: NameDef[]) {
+    setDialog(null)
+    act(() => book.apply({ sheets: book.now.current.book.sheets, names: names.length ? names : undefined }))
+  }
+
+  function useNameInFormula(name: string) {
+    focusGrid()
+    const now = book.now.current.editing
+    if (now) book.setEditing({ text: `${now.text.startsWith('=') ? now.text : `=${now.text}`}${name}`, byTyping: false })
+    else book.startEdit({ text: `=${name}` })
+  }
+
   function jumpTo(text: string) {
     const match = text.trim().toUpperCase().match(/^([A-Z]{1,2})(\d{1,5})(?::([A-Z]{1,2})(\d{1,5}))?$/)
     setName(null)
     focusGrid()
-    if (!match) return
+    if (!match) {
+      const wanted = text.trim()
+      const found = book.book.names?.find((n) => n.name.toLowerCase() === wanted.toLowerCase())
+      if (found) {
+        try {
+          const node = parse(found.ref.slice(1))
+          if (node.kind === 'ref' && node.ref.a.row >= 0) {
+            const target = node.ref.sheet === null ? sheetIndex : book.book.sheets.findIndex((s) => s.name.toLowerCase() === node.ref.sheet!.toLowerCase())
+            if (target >= 0) {
+              if (target !== sheetIndex) book.setSheet(target)
+              book.select({ col: node.ref.a.col, row: node.ref.a.row }, node.ref.b ? { col: node.ref.b.col, row: node.ref.b.row } : undefined)
+            }
+          }
+        } catch {
+          /* kein Bezug */
+        }
+      } else if (wanted && !nameProblem(wanted, (book.book.names ?? []).map((n) => n.name))) {
+        // Ein neuer Name im Namensfeld benennt die Markierung
+        setNames([...(book.book.names ?? []), { name: wanted, ref: selectionRef() }])
+      }
+      return
+    }
     const from = { col: colIndex(match[1]), row: Number(match[2]) - 1 }
     book.select(from, match[3] ? { col: colIndex(match[3]), row: Number(match[4]) - 1 } : from)
   }
@@ -850,10 +1007,14 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
         </div>
       )}
 
-      <Grid book={book} values={values} zoom={zoom} showFormulas={showFormulas} gridlines={gridlines} handles={{ input, clipboard, valuesOnly, painter }} onInsertLines={insertLines} chartId={chartId} onChart={setChartId} showNotes={showNotes} onNote={actions.editNote} onDeleteNote={actions.deleteNote} />
+      <Grid book={book} values={values} zoom={zoom} showFormulas={showFormulas} gridlines={gridlines} handles={{ input, clipboard, valuesOnly, painter }} onInsertLines={insertLines} chartId={chartId} onChart={setChartId} pen={tab === 'Zeichnen' ? pen : null} showNotes={showNotes} onNote={actions.editNote} onDeleteNote={actions.deleteNote} />
 
       {dialog === 'height' && <NumberDialog title="Zeilenhöhe" label="Höhe in Punkten" initial={sheet.heights?.[anchor.row] ?? ROW_HEIGHT} min={8} max={400} onClose={() => (setDialog(null), focusGrid())} onApply={(n) => applySize('height', n)} />}
       {dialog === 'width' && <NumberDialog title="Spaltenbreite" label="Breite in Punkten" initial={sheet.widths[anchor.col] ?? COL_WIDTH} min={24} max={600} onClose={() => (setDialog(null), focusGrid())} onApply={(n) => applySize('width', n)} />}
+      {dialog === 'shapeText' && shape && <ShapeTextDialog initial={shape.text ?? ''} onClose={() => (setDialog(null), focusGrid())} onApply={(text) => (setDialog(null), setShape({ text }), focusGrid())} />}
+      {helpKind && <HelpDialog kind={helpKind} onClose={() => (setHelpKind(null), focusGrid())} />}
+      {dialog === 'goal' && <GoalDialog target={activeKey} onClose={() => (setDialog(null), focusGrid())} onApply={seekGoal} />}
+      {dialog === 'names' && <NamesDialog names={book.book.names ?? []} suggestion={selectionRef()} onClose={() => (setDialog(null), focusGrid())} onApply={setNames} />}
       {dialog === 'link' && <LinkDialog initial={style.link ?? ''} onClose={() => (setDialog(null), focusGrid())} onApply={applyLink} />}
       {dialog === 'split' && <SplitDialog onClose={() => (setDialog(null), focusGrid())} onApply={split} />}
       {dialog === 'list' && <ListDialog initial={listSource()} onClose={() => (setDialog(null), focusGrid())} onApply={applyList} />}
@@ -974,7 +1135,7 @@ function PrintTable({ book, values }: { book: WorkbookActions; values: ReturnTyp
     end.bottom = Math.max(end.bottom, m.bottom)
   }
   const printed = page.area ?? end
-  const cols = Array.from({ length: printed.right - printed.left + 1 }, (_, i) => printed.left + i).filter((col) => !sheet.hideCols?.includes(col))
+  const cols = Array.from({ length: printed.right - printed.left + 1 }, (_, i) => printed.left + i).filter((col) => !hiddenLines(sheet, 'col').has(col))
   const rows = Array.from({ length: Math.min(printed.bottom - printed.top + 1, 5000) }, (_, i) => printed.top + i).filter((row) => !hidden.has(row))
   const widths = cols.map((col) => sheet.widths[col] ?? COL_WIDTH)
   const headWidth = page.headings ? 40 : 0
@@ -1059,6 +1220,11 @@ function PrintTable({ book, values }: { book: WorkbookActions; values: ReturnTyp
           {rows.slice(page.repeat ? 1 : 0).map(renderRow)}
         </tbody>
       </table>
+      {sheet.shapes?.map((s) => (
+        <div key={s.id} className="print-shape" style={{ width: s.w, height: s.h }}>
+          <ShapeView shape={s} />
+        </div>
+      ))}
       {/* Diagramme stehen im Ausdruck unter der Tabelle */}
       {charts?.map((c) => (
         <div key={c.id} className="print-chart" style={{ width: Math.min(c.w, 700), height: (c.h * Math.min(c.w, 700)) / c.w }}>

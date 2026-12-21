@@ -119,7 +119,9 @@ export function useWorkbook() {
 
   const PROTECTED = 'Das Blatt ist geschützt. Zum Ändern den Schutz unter „Überprüfen“ aufheben.'
 
-  function apply(book: Workbook, extra: Partial<Snapshot> = {}) {
+  function apply(next: Workbook, extra: Partial<Snapshot> = {}) {
+    // Wer nur Blätter ändert, behält die Namen
+    const book = 'names' in next ? next : { ...next, names: s.book.names }
     if (!allowed(book)) {
       void window.api.showError(PROTECTED)
       render()
@@ -189,7 +191,7 @@ export function useWorkbook() {
     // Eine Zelle mit Auswahlliste nimmt nur deren Einträge an
     const list = listAt(sheet, editing.col, editing.row)
     if (list && text !== '' && !text.startsWith('=')) {
-      const values = calculator(s.book.sheets)
+      const values = calculator(s.book.sheets, s.book.names)
       const allowed = listItems(sheet, (col, row) => values(s.sheet, col, row), list)
       // Zahlen aus einem Bereich darf man auch ohne ihr Format tippen
       const from = list.from

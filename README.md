@@ -61,6 +61,9 @@ Matrix kann:
 - Zeilen und Spalten ausblenden, Zeilenhöhe und Spaltenbreite genau einstellen oder automatisch anpassen
 - Zellenformatvorlagen (Gut, Schlecht, Überschriften …), Links (Strg+Klick öffnet), Sparklines (Linie, Säule)
 - Duplikate entfernen, Text in Spalten, Blatt schützen mit freigegebenen Zellen
+- Benannte Bereiche (auch über das Namensfeld), Gruppieren und Einklappen von Zeilen und Spalten, Zielwertsuche
+- Bilder, Formen (Rechteck, Ellipse, Linie, Pfeil, Textfeld) und Zeichnen mit Stift, Textmarker und Radierer
+- Reiter Hilfe mit Tastenkürzeln und Funktionsliste
 - Blattregister mit Menü: kopieren, verschieben, Farbe, ausblenden. Drucken mit Wiederholungszeile, Seitenzahlen und eigenem Zoom
 - Speichern als `.comatrix`, Export als CSV, Drucken und PDF
 
