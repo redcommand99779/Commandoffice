@@ -1,13 +1,31 @@
-// Das Menüband von Matrix: Start, Einfügen, Formeln, Daten, Ansicht
+// Das Menüband von Matrix: Start, Einfügen, Seitenlayout, Formeln, Daten, Überprüfen, Ansicht
 import {
   AlignBottom20Regular,
   AlignCenterVertical20Regular,
   AlignTop20Regular,
   ArrowDown20Regular,
   ArrowRight20Regular,
+  ArrowSync24Regular,
+  Color32Regular,
+  DataBarVertical24Regular,
+  DataTrending24Regular,
+  Link24Regular,
+  LockClosed24Regular,
+  LockOpen24Regular,
+  TableDismiss24Regular,
+  TextColumnTwo24Regular,
   AutosumRegular,
   BorderAll20Regular,
   ClipboardPaste32Regular,
+  CommentAdd32Regular,
+  CommentArrowLeft24Regular,
+  CommentArrowRight24Regular,
+  CommentDismiss24Regular,
+  DocumentPdf32Regular,
+  List24Regular,
+  Print32Regular,
+  Table32Regular,
+  TableSimple32Regular,
   ColorFill32Regular,
   Copy20Regular,
   Cut20Regular,
@@ -43,9 +61,10 @@ import { showSettings } from '../settings'
 import { useTheme } from '../theme'
 import { Button, Check, Group, Rows } from '../ui'
 import { functions, lazy, type Format } from './formula'
-import type { Chart, ChartType, RuleKind, Style } from './model'
+import { cellStyles, tableStyles } from './features'
+import type { Chart, ChartType, Page, RuleKind, Style, TableStyle } from './model'
 
-export type Tab = 'Start' | 'Einfügen' | 'Formeln' | 'Daten' | 'Ansicht'
+export type Tab = 'Start' | 'Einfügen' | 'Seitenlayout' | 'Formeln' | 'Daten' | 'Überprüfen' | 'Ansicht'
 
 const fonts = ['Calibri', 'Arial', 'Segoe UI', 'Times New Roman', 'Georgia', 'Verdana', 'Courier New', 'Consolas']
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
@@ -100,6 +119,57 @@ export type RibbonActions = {
   showAll: () => void
   frozen: boolean
   freeze: (kind: 'here' | 'row' | 'col' | 'none') => void
+  cellStyle: (key: string) => void
+  hasLink: boolean
+  editLink: () => void
+  removeLink: () => void
+  insertSpark: (type: 'line' | 'column') => void
+  removeSparks: () => void
+  dedupe: () => void
+  splitText: () => void
+  protectedSheet: boolean
+  toggleProtect: () => void
+  locked: boolean
+  toggleLock: () => void
+  formatCells: (kind: 'rowHeight' | 'colWidth' | 'fitRows' | 'fitCols' | 'hideRows' | 'hideCols' | 'unhide') => void
+  /** Liegt die Markierung in einer Tabellenvorlage? */
+  inTable: boolean
+  formatTable: (style: TableStyle) => void
+  removeTable: () => void
+  hasList: boolean
+  editList: () => void
+  removeList: () => void
+  newPivot: () => void
+  /** Ist das Blatt eine Pivot-Tabelle? */
+  isPivot: boolean
+  refreshPivot: () => void
+  hasNote: boolean
+  anyNotes: boolean
+  editNote: () => void
+  deleteNote: () => void
+  gotoNote: (step: 1 | -1) => void
+  showNotes: boolean
+  setShowNotes: (on: boolean) => void
+  page: Page
+  setPage: (patch: Partial<Page>) => void
+  setPrintArea: (set: boolean) => void
+  print: (kind: 'paper' | 'pdf') => void
+}
+
+/** Beschriftetes Auswahlfeld in der Seiteneinrichtung */
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+  return (
+    <label className="page-choice">
+      <span>{label}</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 }
 
 const chartTypes: [ChartType, string, ReactNode][] = [
@@ -166,10 +236,87 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
     </Menu>
   )
 
+  if (tab === 'Seitenlayout') {
+    const page = actions.page
+    return (
+      <div className="ribbon">
+        <Group label="Seite einrichten">
+          <Rows>
+            <Choice label="Ränder" value={page.margin} options={[['normal', 'Normal'], ['wide', 'Breit'], ['narrow', 'Schmal']]} onChange={(margin) => actions.setPage({ margin })} />
+            <Choice label="Ausrichtung" value={page.orientation} options={[['auto', 'Automatisch'], ['portrait', 'Hochformat'], ['landscape', 'Querformat']]} onChange={(orientation) => actions.setPage({ orientation })} />
+          </Rows>
+          <Rows>
+            <Choice label="Papier" value={page.paper} options={[['A4', 'A4'], ['A3', 'A3'], ['A5', 'A5']]} onChange={(paper) => actions.setPage({ paper })} />
+            <Choice
+              label="Größe"
+              value={page.fit === 'custom' ? String(page.zoom ?? 100) : page.fit}
+              options={[['width', 'Auf Seitenbreite'], ['page', 'Auf eine Seite'], ['none', 'Originalgröße'], ['150', '150 %'], ['125', '125 %'], ['90', '90 %'], ['75', '75 %'], ['50', '50 %']]}
+              onChange={(key) => actions.setPage(/^\d+$/.test(key) ? { fit: 'custom', zoom: Number(key) } : { fit: key as 'width' | 'page' | 'none' })}
+            />
+          </Rows>
+        </Group>
+        <Group label="Druckbereich">
+          <Rows>
+            <Button title="Nur die Markierung drucken" label="Festlegen" onClick={() => actions.setPrintArea(true)} />
+            <Button title="Wieder alles drucken" label="Aufheben" disabled={!page.area} onClick={() => actions.setPrintArea(false)} />
+          </Rows>
+        </Group>
+        <Group label="Mitdrucken">
+          <Rows>
+            <Check label="Gitternetzlinien" checked={page.grid} onChange={(grid) => actions.setPage({ grid })} />
+            <Check label="Zeilen- und Spaltenköpfe" checked={page.headings} onChange={(headings) => actions.setPage({ headings })} />
+          </Rows>
+        </Group>
+        <Group label="Drucktitel">
+          <Rows>
+            <Check label="Erste Zeile wiederholen" checked={!!page.repeat} onChange={(repeat) => actions.setPage({ repeat })} />
+            <Check label="Seitenzahlen" checked={!!page.numbers} onChange={(numbers) => actions.setPage({ numbers })} />
+          </Rows>
+        </Group>
+        <Group label="Ausgabe">
+          <Button title="Drucken (Strg+P)" big icon={<Print32Regular />} label="Drucken" onClick={() => actions.print('paper')} />
+          <Button title="Als PDF speichern" big icon={<DocumentPdf32Regular />} label="PDF" onClick={() => actions.print('pdf')} />
+        </Group>
+      </div>
+    )
+  }
+
+  if (tab === 'Überprüfen') {
+    return (
+      <div className="ribbon">
+        <Group label="Kommentare">
+          <Button title="Kommentar schreiben (Umschalt+F2)" big icon={<CommentAdd32Regular />} label={actions.hasNote ? 'Bearbeiten' : 'Neuer Kommentar'} onClick={actions.editNote} />
+          <Button title="Kommentar löschen" big icon={<CommentDismiss24Regular fontSize={32} />} label="Löschen" disabled={!actions.hasNote} onClick={actions.deleteNote} />
+          <Button title="Vorheriger Kommentar" big icon={<CommentArrowLeft24Regular fontSize={32} />} label="Vorheriger" disabled={!actions.anyNotes} onClick={() => actions.gotoNote(-1)} />
+          <Button title="Nächster Kommentar" big icon={<CommentArrowRight24Regular fontSize={32} />} label="Nächster" disabled={!actions.anyNotes} onClick={() => actions.gotoNote(1)} />
+          <Check label="Alle anzeigen" checked={actions.showNotes} onChange={actions.setShowNotes} />
+        </Group>
+        <Group label="Schützen">
+          <Button title="Blatt schützen: nur freigegebene Zellen lassen sich ändern" big icon={actions.protectedSheet ? <LockOpen24Regular fontSize={32} /> : <LockClosed24Regular fontSize={32} />} label={actions.protectedSheet ? 'Schutz aufheben' : 'Blatt schützen'} active={actions.protectedSheet} onClick={actions.toggleProtect} />
+          <Rows>
+            <Check label="Zellen gesperrt" checked={actions.locked} onChange={actions.toggleLock} />
+          </Rows>
+        </Group>
+      </div>
+    )
+  }
+
   if (tab === 'Einfügen') {
     const chart = actions.chart
     return (
       <div className="ribbon">
+        <Group label="Tabellen">
+          <Button title="Pivot-Tabelle aus der Liste erstellen" big icon={<TableSimple32Regular />} label="Pivot-Tabelle" onClick={actions.newPivot} />
+        </Group>
+        <Group label="Hyperlinks">
+          <Button title="Link in die Zelle einfügen (Strg+Klick öffnet ihn)" big icon={<Link24Regular fontSize={32} />} label="Link" active={actions.hasLink} onClick={actions.editLink} />
+          <Button title="Link entfernen" label="Link entfernen" disabled={!actions.hasLink} onClick={actions.removeLink} />
+        </Group>
+        <Group label="Sparklines">
+          <Button title="Linien-Sparkline neben die Markierung" big icon={<DataTrending24Regular fontSize={32} />} label="Linie" onClick={() => actions.insertSpark('line')} />
+          <Button title="Säulen-Sparkline neben die Markierung" big icon={<DataBarVertical24Regular fontSize={32} />} label="Säule" onClick={() => actions.insertSpark('column')} />
+          <Button title="Sparklines in der Markierung entfernen" label="Sparklines entfernen" onClick={actions.removeSparks} />
+        </Group>
         <Group label="Diagramme">
           {chartTypes.map(([type, label, icon]) => (
             <Button key={type} title={`${type === 'line' ? 'Linien' : label}diagramm`} big icon={icon} label={label} active={chart?.type === type} onClick={() => (chart ? actions.setChart({ type }) : actions.insertChart(type))} />
@@ -198,7 +345,7 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
 
   if (tab === 'Formeln') {
     const all = { ...functions, ...lazy }
-    const groups = ['Mathematik', 'Statistik', 'Logisch', 'Text', 'Datum', 'Nachschlagen']
+    const groups = ['Finanzmathematik', 'Logisch', 'Text', 'Datum', 'Nachschlagen', 'Mathematik', 'Statistik', 'Information']
     return (
       <div className="ribbon">
         <Group label="Funktionsbibliothek">
@@ -228,6 +375,15 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
           <Button title="Absteigend sortieren" big icon={<TextSortDescending24Regular />} label="Z bis A" onClick={() => actions.sort(true)} />
           <Button title="Filtern" big icon={<Filter32Regular />} label="Filtern" active={actions.filtering} onClick={actions.toggleFilter} />
           <Button title="Alle Zeilen wieder anzeigen" big icon={<FilterDismiss24Regular fontSize={32} />} label="Alle anzeigen" disabled={!actions.filtered} onClick={actions.showAll} />
+        </Group>
+        <Group label="Datentools">
+          <Button title="Auswahlliste für die Markierung" big icon={<List24Regular fontSize={32} />} label="Auswahlliste" active={actions.hasList} onClick={actions.editList} />
+          <Button title="Auswahlliste entfernen" label="Liste entfernen" disabled={!actions.hasList} onClick={actions.removeList} />
+          <Button title="Doppelte Zeilen entfernen" big icon={<TableDismiss24Regular fontSize={32} />} label="Duplikate entfernen" onClick={actions.dedupe} />
+          <Button title="Text einer Spalte an einem Trennzeichen aufteilen" big icon={<TextColumnTwo24Regular fontSize={32} />} label="Text in Spalten" onClick={actions.splitText} />
+        </Group>
+        <Group label="Pivot-Tabelle">
+          <Button title="Pivot-Tabelle neu berechnen" big icon={<ArrowSync24Regular fontSize={32} />} label="Aktualisieren" disabled={!actions.isPivot} onClick={actions.refreshPivot} />
         </Group>
         <Group label="Suchen">
           <Button title="Suchen und Ersetzen (Strg+F)" big icon={<Search32Regular />} label="Suchen und Ersetzen" onClick={actions.find} />
@@ -367,6 +523,27 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
       </Group>
 
       <Group label="Formatvorlagen">
+        <Menu trigger={(open, toggle) => <Button title="Als Tabelle formatieren" big icon={<Table32Regular />} label="Als Tabelle" active={open || actions.inTable} onClick={toggle} />}>
+          {(close) => (
+            <>
+              {(Object.keys(tableStyles) as TableStyle[]).map((key) => (
+                <button key={key} type="button" className="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => (close(), actions.formatTable(key))}>
+                  <span className="table-swatch" style={{ background: `linear-gradient(${tableStyles[key].head} 50%, ${tableStyles[key].band} 50%)` }} />
+                  {tableStyles[key].label}
+                </button>
+              ))}
+              <div className="menu-separator" />
+              <MenuItem label="Tabellenvorlage entfernen" disabled={!actions.inTable} onClick={() => (close(), actions.removeTable())} />
+            </>
+          )}
+        </Menu>
+        <Menu trigger={(open, toggle) => <Button title="Zellenformatvorlagen" big icon={<Color32Regular />} label="Zellenvorlagen" active={open} onClick={toggle} />}>
+          {(close) =>
+            cellStyles.map((entry) => (
+              <MenuItem key={entry.key} label={entry.label} onClick={() => (close(), actions.cellStyle(entry.key))} />
+            ))
+          }
+        </Menu>
         <Menu trigger={(open, toggle) => <Button title="Bedingte Formatierung" big icon={<ColorFill32Regular />} label="Bedingte Formatierung" active={open} onClick={toggle} />}>
           {(close) => (
             <>
@@ -388,6 +565,20 @@ export default function MatrixRibbon({ tab, actions }: { tab: Tab; actions: Ribb
               <>
                 <MenuItem label="Zeilen einfügen" onClick={() => (close(), actions.insertLines('row', false))} />
                 <MenuItem label="Spalten einfügen" onClick={() => (close(), actions.insertLines('col', false))} />
+              </>
+            )}
+          </Menu>
+          <Menu trigger={(open, toggle) => <Button title="Zeilenhöhe, Spaltenbreite, Ausblenden" label="Format ▾" active={open} onClick={toggle} />}>
+            {(close) => (
+              <>
+                <MenuItem label="Zeilenhöhe…" onClick={() => (close(), actions.formatCells('rowHeight'))} />
+                <MenuItem label="Optimale Zeilenhöhe" onClick={() => (close(), actions.formatCells('fitRows'))} />
+                <MenuItem label="Spaltenbreite…" onClick={() => (close(), actions.formatCells('colWidth'))} />
+                <MenuItem label="Optimale Spaltenbreite" onClick={() => (close(), actions.formatCells('fitCols'))} />
+                <div className="menu-separator" />
+                <MenuItem label="Zeilen ausblenden" onClick={() => (close(), actions.formatCells('hideRows'))} />
+                <MenuItem label="Spalten ausblenden" onClick={() => (close(), actions.formatCells('hideCols'))} />
+                <MenuItem label="Einblenden" onClick={() => (close(), actions.formatCells('unhide'))} />
               </>
             )}
           </Menu>

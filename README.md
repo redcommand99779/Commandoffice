@@ -49,15 +49,22 @@ Die englische Sprache übersetzt die Oberfläche. Text, den das Programm ins Dok
 Matrix kann:
 
 - Tippen, Markieren, Kopieren, Ausschneiden, Einfügen (auch nur Werte), Ausfüllen mit der Ecke der Markierung, Rückgängig
-- Formeln auf Deutsch, zum Beispiel `=SUMME(A1:A5)` oder `=WENN(B2>10;"viel";"wenig")`; die englischen Namen gehen auch. Bezüge auf andere Blätter: `=Tabelle2!A1`
+- Formeln auf Deutsch, zum Beispiel `=SUMME(A1:A5)` oder `=WENN(B2>10;"viel";"wenig")`; die englischen Namen gehen auch. Rund 140 Funktionen in acht Gruppen (Mathematik, Statistik, Text, Datum, Nachschlagen mit SVERWEIS/XVERWEIS, Logisch, Information, Finanzmathematik). Bezüge auf andere Blätter: `=Tabelle2!A1`
 - Schrift, Farben, Rahmen, Ausrichtung, Zeilenumbruch, Zahlenformate (Zahl, Euro, Prozent, Datum, Text)
 - Zeilen und Spalten einfügen und löschen, Spaltenbreite ziehen, Sortieren, Suchen und Ersetzen, mehrere Blätter
 - Diagramme (Säulen, Balken, Linie, Kreis), verschieben und in der Größe ändern
 - Filtern mit Auswahl je Spalte, Fenster fixieren, Zellen verbinden
 - Bedingte Formatierung (größer, kleiner, zwischen, gleich, Text, Doppelte, Datenbalken)
+- Auswahllisten in Zellen, Kommentare, „Als Tabelle formatieren“
+- Seitenlayout: Ränder, Papier, Ausrichtung, Größe, Druckbereich, Gitternetzlinien und Köpfe mitdrucken
+- Pivot-Tabellen (Summe, Anzahl, Mittelwert, Maximum, Minimum) mit „Aktualisieren“
+- Zeilen und Spalten ausblenden, Zeilenhöhe und Spaltenbreite genau einstellen oder automatisch anpassen
+- Zellenformatvorlagen (Gut, Schlecht, Überschriften …), Links (Strg+Klick öffnet), Sparklines (Linie, Säule)
+- Duplikate entfernen, Text in Spalten, Blatt schützen mit freigegebenen Zellen
+- Blattregister mit Menü: kopieren, verschieben, Farbe, ausblenden. Drucken mit Wiederholungszeile, Seitenzahlen und eigenem Zoom
 - Speichern als `.comatrix`, Export als CSV, Drucken und PDF
 
-Noch nicht dabei: Kommentare, Tabellenvorlagen, Datenüberprüfung (Auswahllisten), Pivot-Tabellen, Seitenlayout und `.xlsx`.
+Noch nicht dabei: `.xlsx`.
 
 ## Plan
 

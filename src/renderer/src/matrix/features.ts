@@ -1,6 +1,6 @@
 // Was aus den Zellen berechnet wird: Filter, bedingte Formatierung und die Daten für Diagramme
 import { cellName, display, readInput, type Value } from './formula'
-import { inside, ROWS, type Area, type Filter, type Rule, type Sheet } from './model'
+import { inside, ROWS, type Area, type DropList, type Style, type Filter, type Rule, type Sheet, type TableStyle } from './model'
 
 export type ValueAt = (col: number, row: number) => Value
 
@@ -24,7 +24,7 @@ export function filterArea(sheet: Sheet, filter: Filter): Area {
 }
 
 export function hiddenRows(sheet: Sheet, value: ValueAt): Set<number> {
-  const hidden = new Set<number>()
+  const hidden = new Set<number>(sheet.hideRows)
   if (!sheet.filter) return hidden
   const columns = Object.entries(sheet.filter.excluded).map(([col, values]) => [Number(col), new Set(values)] as const)
   if (!columns.some(([, values]) => values.size)) return hidden
@@ -41,6 +41,30 @@ export function columnValues(sheet: Sheet, value: ValueAt, col: number): string[
   return [...found].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }))
 }
 
+// ---- Auswahllisten
+
+export const listAt = (sheet: Sheet, col: number, row: number) => sheet.lists?.find((l) => inside(l.area, col, row))
+
+export function listItems(sheet: Sheet, value: ValueAt, list: DropList): string[] {
+  if (!list.from) return list.items
+  const found = new Set<string>()
+  for (let row = list.from.top; row <= Math.min(list.from.bottom, list.from.top + 999); row++)
+    for (let col = list.from.left; col <= list.from.right; col++) {
+      const text = shownText(sheet, value, col, row)
+      if (text !== '') found.add(text)
+    }
+  return [...found]
+}
+
+// ---- Als Tabelle formatiert
+
+export const tableStyles: Record<TableStyle, { head: string; band: string; label: string }> = {
+  pink: { head: '#ffb3e6', band: '#ffe9f8', label: 'Pink' },
+  blue: { head: '#bcd6fa', band: '#e9f1fe', label: 'Blau' },
+  green: { head: '#b8e6c1', band: '#e8f7ea', label: 'Grün' },
+  gray: { head: '#d5d2dc', band: '#f0eff3', label: 'Grau' }
+}
+
 // ---- Bedingte Formatierung
 
 export const ruleColors = {
@@ -49,11 +73,13 @@ export const ruleColors = {
   green: { fill: '#c6efce', color: '#006100', bar: '#7fd694', label: 'Grün' }
 }
 
-export type Mark = { fill?: string; color?: string; bar?: { percent: number; color: string } }
+/** band und bold kommen von der Tabellenvorlage, eigene Formatierung geht vor */
+export type Mark = { fill?: string; color?: string; band?: string; bold?: boolean; bar?: { percent: number; color: string } }
 
 /** Liefert eine Funktion, die zu einer Zelle sagt, wie die Regeln sie einfärben */
 export function marks(sheet: Sheet, value: ValueAt) {
   const counts = new Map<Rule, Map<string, number>>()
+  const tables = (sheet.tables ?? []).map((table) => ({ ...table, area: filterArea(sheet, { area: table.area, excluded: {} }) }))
   const ranges = new Map<Rule, [number, number]>()
 
   /** Die belegten Werte im Bereich der Regel */
@@ -87,6 +113,12 @@ export function marks(sheet: Sheet, value: ValueAt) {
 
   return (col: number, row: number, v: Value, text: string): Mark => {
     const mark: Mark = {}
+    const table = tables.find((t) => inside(t.area, col, row))
+    if (table) {
+      const look = tableStyles[table.style]
+      if (row === table.area.top) ((mark.band = look.head), (mark.bold = true))
+      else if ((row - table.area.top) % 2 === 1) mark.band = look.band
+    }
     if (v === null || v === '') return mark
     for (const rule of sheet.rules ?? []) {
       if (!inside(rule.area, col, row)) continue
@@ -147,3 +179,22 @@ export function chartData(sheet: Sheet, value: ValueAt, area: Area): ChartData {
     }))
   }
 }
+
+// ---- Zellenformatvorlagen
+
+
+/** Schlüssel, Name, Format. replace: ersetzt alle bisherigen Formate der Zelle. */
+export const cellStyles: { key: string; label: string; style: Style; replace: boolean }[] = [
+  { key: 'good', label: 'Gut', style: { fill: '#c6efce', color: '#006100' }, replace: true },
+  { key: 'bad', label: 'Schlecht', style: { fill: '#ffc7ce', color: '#9c0006' }, replace: true },
+  { key: 'neutral', label: 'Neutral', style: { fill: '#ffeb9c', color: '#9c5700' }, replace: true },
+  { key: 'note', label: 'Hinweis', style: { fill: '#fff2cc', border: true }, replace: true },
+  { key: 'title', label: 'Titel', style: { b: true, size: 20, color: '#1f3864' }, replace: true },
+  { key: 'h1', label: 'Überschrift 1', style: { b: true, size: 15, color: '#1f3864' }, replace: true },
+  { key: 'h2', label: 'Überschrift 2', style: { b: true, size: 13, color: '#1f3864' }, replace: true },
+  { key: 'h3', label: 'Überschrift 3', style: { b: true, size: 11, color: '#1f3864' }, replace: true },
+  { key: 'total', label: 'Summe', style: { b: true, border: true }, replace: true },
+  { key: 'percent', label: 'Prozent', style: { format: 'percent' }, replace: false },
+  { key: 'currency', label: 'Währung', style: { format: 'currency' }, replace: false },
+  { key: 'standard', label: 'Standard', style: {}, replace: true }
+]

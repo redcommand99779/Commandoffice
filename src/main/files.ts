@@ -182,4 +182,8 @@ export function registerFileHandlers(): void {
   ipcMain.handle('dialog:error', async (event, message: string) => {
     await dialog.showMessageBox(windowOf(event), { type: 'error', message })
   })
+
+  ipcMain.handle('dialog:info', async (event, message: string) => {
+    await dialog.showMessageBox(windowOf(event), { type: 'info', message })
+  })
 }

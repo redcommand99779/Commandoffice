@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { autoSaveOn, useAutoSave } from '../autosave'
 import { reportDirty } from '../dirty'
 import { fileName } from '../useDocument'
-import { cellName, readInput } from './formula'
-import { areaOf, COLS, expand, mergeAt, newWorkbook, normalizeWorkbook, ROWS, withCells, type Area, type Sheet, type Workbook } from './model'
+import { listAt, listItems } from './features'
+import { calculator, cellName, readInput } from './formula'
+import { areaOf, COLS, expand, inside, mergeAt, newWorkbook, normalizeWorkbook, position, ROWS, withCells, type Area, type Sheet, type Workbook } from './model'
 
 export type Pos = { col: number; row: number }
 /** Die Zelle, die gerade bearbeitet wird. byTyping: durch Lostippen begonnen, dann bestätigen die Pfeile. */
@@ -105,7 +106,25 @@ export function useWorkbook() {
     render()
   }
 
+  /** Auf einem geschützten Blatt ändern sich nur Zellen, die freigegeben sind */
+  function allowed(next: Workbook): boolean {
+    const old = current()
+    if (!old.protected) return true
+    const sheet = next.sheets[s.sheet]
+    if (sheet === old) return true
+    if (!sheet || !sheet.protected) return !!sheet
+    for (const key of new Set([...Object.keys(old.cells), ...Object.keys(sheet.cells)])) if (old.cells[key] !== sheet.cells[key] && !old.cells[key]?.s?.unlocked) return false
+    return Object.keys({ ...old, ...sheet }).every((k) => k === 'cells' || (old as Record<string, unknown>)[k] === (sheet as Record<string, unknown>)[k])
+  }
+
+  const PROTECTED = 'Das Blatt ist geschützt. Zum Ändern den Schutz unter „Überprüfen“ aufheben.'
+
   function apply(book: Workbook, extra: Partial<Snapshot> = {}) {
+    if (!allowed(book)) {
+      void window.api.showError(PROTECTED)
+      render()
+      return
+    }
     s.past.push({ book: s.book, sheet: s.sheet, anchor: s.anchor, focus: s.focus })
     if (s.past.length > HISTORY) s.past.shift()
     s.future = []
@@ -140,6 +159,7 @@ export function useWorkbook() {
 
   function startEdit(options: { text?: string; byTyping?: boolean; inBar?: boolean } = {}) {
     const { col, row } = s.anchor
+    if (current().protected && !current().cells[cellName(col, row)]?.s?.unlocked) return void window.api.showError(PROTECTED)
     s.editing = { col, row, text: options.text ?? current().cells[cellName(col, row)]?.v ?? '', byTyping: !!options.byTyping, inBar: !!options.inBar }
     render()
   }
@@ -166,9 +186,24 @@ export function useWorkbook() {
     const target = fillArea ? area() : areaOf(editing, editing)
     if (!fillArea && text === (sheet.cells[cellName(editing.col, editing.row)]?.v ?? '')) return render()
 
+    // Eine Zelle mit Auswahlliste nimmt nur deren Einträge an
+    const list = listAt(sheet, editing.col, editing.row)
+    if (list && text !== '' && !text.startsWith('=')) {
+      const values = calculator(s.book.sheets)
+      const allowed = listItems(sheet, (col, row) => values(s.sheet, col, row), list)
+      // Zahlen aus einem Bereich darf man auch ohne ihr Format tippen
+      const from = list.from
+      if (from) for (const [key, cell] of Object.entries(sheet.cells)) if (inside(from, position(key).col, position(key).row)) allowed.push(cell.v)
+      if (!allowed.some((item) => item.toLowerCase() === text.toLowerCase())) {
+        render()
+        void window.api.showError('Dieser Wert steht nicht in der Auswahlliste.')
+        return
+      }
+    }
+
     const detected = /^=(HEUTE|DATUM|TODAY|DATE)\(/i.test(text) ? 'date' : text.startsWith('=') ? undefined : readInput(text).format
     const changes: Parameters<typeof withCells>[1] = []
-    const list = changes as [string, { v: string; s?: object } | undefined][]
+    const written = changes as [string, { v: string; s?: object; note?: string } | undefined][]
     for (let row = target.top; row <= Math.min(target.bottom, target.top + 4999); row++)
       for (let col = target.left; col <= target.right; col++) {
         const key = cellName(col, row)
@@ -176,9 +211,9 @@ export function useWorkbook() {
         const style = { ...old?.s }
         if (detected && (!style.format || style.format === 'standard')) style.format = detected
         if (text.includes('\n')) style.wrap = true
-        list.push([key, { v: text, s: style }])
+        written.push([key, { ...old, v: text, s: style }])
       }
-    change((now) => withCells(now, list))
+    change((now) => withCells(now, written))
   }
 
   function cancel() {

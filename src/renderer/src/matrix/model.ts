@@ -17,8 +17,13 @@ export type Style = {
   border?: boolean
   format?: Format
   decimals?: number
+  /** Ein Link (Strg+Klick öffnet ihn) */
+  link?: string
+  /** Auf einem geschützten Blatt darf diese Zelle geändert werden */
+  unlocked?: boolean
 }
-export type Cell = { v: string; s?: Style }
+/** note: Kommentar an der Zelle, wandert beim Sortieren und Einfügen von Zeilen mit */
+export type Cell = { v: string; s?: Style; note?: string }
 /** Ein Rechteck aus Zellen, Grenzen eingeschlossen */
 export type Area = { left: number; top: number; right: number; bottom: number }
 export type ChartType = 'column' | 'bar' | 'line' | 'pie'
@@ -30,16 +35,59 @@ export type RuleKind = 'gt' | 'lt' | 'eq' | 'between' | 'contains' | 'duplicate'
 export type RuleColor = 'red' | 'yellow' | 'green'
 /** Bedingte Formatierung */
 export type Rule = { area: Area; kind: RuleKind; a?: string; b?: string; color: RuleColor }
+/** Auswahlliste: die Einträge stehen in items oder in den Zellen from */
+export type DropList = { area: Area; items: string[]; from?: Area }
+export type TableStyle = 'pink' | 'blue' | 'green' | 'gray'
+/** „Als Tabelle formatieren“: die erste Zeile ist die Überschrift */
+export type Table = { area: Area; style: TableStyle }
+export type Page = {
+  margin: 'normal' | 'wide' | 'narrow'
+  orientation: 'auto' | 'portrait' | 'landscape'
+  paper: 'A4' | 'A3' | 'A5'
+  fit: 'width' | 'page' | 'none' | 'custom'
+  /** Prozent, wenn fit `custom` ist */
+  zoom?: number
+  /** Die erste gedruckte Zeile steht auf jeder Seite */
+  repeat?: boolean
+  /** Seitenzahlen unten */
+  numbers?: boolean
+  grid: boolean
+  headings: boolean
+  /** Nur diesen Bereich drucken */
+  area?: Area
+}
+export const defaultPage: Page = { margin: 'normal', orientation: 'auto', paper: 'A4', fit: 'width', grid: false, headings: false }
+/** Ein kleines Diagramm in einer Zelle, gerechnet aus den Zahlen in data */
+export type Spark = { col: number; row: number; data: Area; type: 'line' | 'column' }
+export type PivotFn = 'sum' | 'count' | 'average' | 'max' | 'min'
+/** Woraus eine Pivot-Tabelle berechnet wird. row, col und value zählen die Spalten ab dem linken Rand von area. */
+export type Pivot = { sheet: string; area: Area; row: number; col: number | null; value: number; fn: PivotFn }
 export type Sheet = {
   name: string
   cells: Record<string, Cell>
   widths: Record<number, number>
+  /** Eigene Zeilenhöhen in Punkten bei 100 % Zoom */
+  heights?: Record<number, number>
+  /** Von Hand ausgeblendete Zeilen und Spalten */
+  hideRows?: number[]
+  hideCols?: number[]
   merges?: Area[]
   charts?: Chart[]
   filter?: Filter
   /** So viele Zeilen oben und Spalten links bleiben beim Scrollen stehen */
   freeze?: { rows: number; cols: number }
   rules?: Rule[]
+  lists?: DropList[]
+  tables?: Table[]
+  page?: Page
+  /** Dieses Blatt ist eine Pivot-Tabelle */
+  pivot?: Pivot
+  sparks?: Spark[]
+  /** Geschützt: nur Zellen mit Style.unlocked lassen sich ändern */
+  protected?: boolean
+  /** Farbe des Registers und ausgeblendetes Blatt */
+  color?: string
+  hidden?: boolean
 }
 export type Workbook = { sheets: Sheet[] }
 
@@ -47,6 +95,61 @@ export const ROWS = 10000
 export const COLS = 100
 export const ROW_HEIGHT = 22
 export const COL_WIDTH = 88
+
+/** Blendet Zeilen oder Spalten von from bis to aus oder ein */
+export function setHidden(sheet: Sheet, axis: 'row' | 'col', from: number, to: number, hide: boolean): Sheet {
+  const key = axis === 'row' ? 'hideRows' : 'hideCols'
+  const kept = new Set(sheet[key] ?? [])
+  for (let n = from; n <= to; n++) (hide ? kept.add(n) : kept.delete(n))
+  const list = [...kept].sort((a, b) => a - b)
+  return { ...sheet, [key]: list.length ? list : undefined }
+}
+
+/** Setzt die Höhe der Zeilen von top bis bottom. null: wieder automatisch. */
+export function setHeight(sheet: Sheet, top: number, bottom: number, height: number | null): Sheet {
+  const heights = { ...sheet.heights }
+  for (let row = top; row <= bottom; row++) (height === null ? delete heights[row] : (heights[row] = height))
+  return { ...sheet, heights: Object.keys(heights).length ? heights : undefined }
+}
+
+/** Entfernt doppelte Zeilen im Bereich. Die späteren Zeilen rücken nach oben, übrig bleibt Leeres. */
+export function removeDuplicates(sheet: Sheet, area: Area, header: boolean): { sheet: Sheet; removed: number } {
+  const first = area.top + (header ? 1 : 0)
+  const seen = new Set<string>()
+  const kept: number[] = []
+  for (let row = first; row <= Math.min(area.bottom, first + 19999); row++) {
+    const key = JSON.stringify(Array.from({ length: area.right - area.left + 1 }, (_, i) => (sheet.cells[cellName(area.left + i, row)]?.v ?? '').toLowerCase()))
+    if (seen.has(key)) continue
+    seen.add(key)
+    kept.push(row)
+  }
+  const last = Math.min(area.bottom, first + 19999)
+  const changes: [string, Cell | undefined][] = []
+  for (let row = first; row <= last; row++) {
+    const from = kept[row - first]
+    for (let col = area.left; col <= area.right; col++) {
+      const cell = from === undefined ? undefined : sheet.cells[cellName(col, from)]
+      changes.push([cellName(col, row), cell && { ...cell, v: shiftFormula(cell.v, 0, row - from) }])
+    }
+  }
+  return { sheet: withCells(sheet, changes), removed: last - first + 1 - kept.length }
+}
+
+/** Teilt den Text der ersten Spalte des Bereichs an einem Trennzeichen auf die Spalten rechts daneben auf */
+export function splitText(sheet: Sheet, area: Area, separator: string): Sheet {
+  const changes: [string, Cell | undefined][] = []
+  for (let row = area.top; row <= Math.min(area.bottom, area.top + 4999); row++) {
+    const source = sheet.cells[cellName(area.left, row)]
+    if (!source || source.v.startsWith('=')) continue
+    source.v.split(separator).forEach((part, i) => {
+      const col = area.left + i
+      if (col >= COLS) return
+      const key = cellName(col, row)
+      changes.push([key, { ...sheet.cells[key], v: part.trim() }])
+    })
+  }
+  return withCells(sheet, changes)
+}
 
 export const newSheet = (name: string): Sheet => ({ name, cells: {}, widths: {} })
 export const newWorkbook = (): Workbook => ({ sheets: [newSheet('Tabelle1')] })
@@ -91,7 +194,7 @@ export function merge(sheet: Sheet, area: Area): Sheet {
     .sort((a, b) => a.row - b.row || a.col - b.col)[0]
   const top = cellName(area.left, area.top)
   const changes: [string, Cell | undefined][] = used(sheet, area).map(({ key, cell }) => [key, { ...cell, v: '' }])
-  changes.push([top, { v: first?.cell.v ?? '', s: { ...sheet.cells[top]?.s, ...first?.cell.s, align: 'center' } }])
+  changes.push([top, { v: first?.cell.v ?? '', note: first?.cell.note ?? sheet.cells[top]?.note, s: { ...sheet.cells[top]?.s, ...first?.cell.s, align: 'center' } }])
   return { ...withCells(sheet, changes), merges: [...(sheet.merges ?? []).filter((m) => !overlaps(m, area)), area] }
 }
 
@@ -122,8 +225,9 @@ export function bounded(sheet: Sheet, area: Area): Area {
 
 const tidy = (cell: Cell): Cell | undefined => {
   const style = cell.s && Object.fromEntries(Object.entries(cell.s).filter(([, v]) => v !== undefined && v !== false))
-  if (style && Object.keys(style).length) return { v: cell.v, s: style }
-  return cell.v === '' ? undefined : { v: cell.v }
+  const note = cell.note ? { note: cell.note } : undefined
+  if (style && Object.keys(style).length) return { v: cell.v, s: style, ...note }
+  return cell.v === '' && !note ? undefined : { v: cell.v, ...note }
 }
 
 /** Ersetzt Zellen; leere Zellen ohne Formatierung verschwinden */
@@ -152,7 +256,7 @@ export function setStyle(sheet: Sheet, area: Area, patch: Style): Sheet {
     for (let col = limit.left; col <= limit.right; col++) {
       const key = cellName(col, row)
       const cell = sheet.cells[key] ?? { v: '' }
-      changes.push([key, { v: cell.v, s: { ...cell.s, ...patch } }])
+      changes.push([key, { ...cell, s: { ...cell.s, ...patch } }])
     }
   return withCells(sheet, changes)
 }
@@ -160,7 +264,7 @@ export function setStyle(sheet: Sheet, area: Area, patch: Style): Sheet {
 export function clear(sheet: Sheet, area: Area, what: 'values' | 'styles' | 'all', hidden?: Set<number>): Sheet {
   return withCells(
     sheet,
-    used(sheet, area).filter((c) => !hidden?.has(c.row)).map(({ key, cell }) => [key, what === 'values' ? { ...cell, v: '' } : what === 'styles' ? { v: cell.v } : undefined] as const)
+    used(sheet, area).filter((c) => !hidden?.has(c.row)).map(({ key, cell }) => [key, what === 'values' ? { ...cell, v: '' } : what === 'styles' ? { v: cell.v, note: cell.note } : undefined] as const)
   )
 }
 
@@ -307,7 +411,28 @@ function shiftExtras(sheet: Sheet, axis: 'row' | 'col', at: number, count: numbe
   }
   const frozen = axis === 'row' ? sheet.freeze?.rows : sheet.freeze?.cols
   const freeze = sheet.freeze && frozen !== undefined && at < frozen ? { ...sheet.freeze, [axis === 'row' ? 'rows' : 'cols']: Math.max(0, frozen + Math.max(count, at - frozen)) } : sheet.freeze
-  return { ...sheet, merges, charts: moved(sheet.charts), rules: moved(sheet.rules), filter, freeze }
+  const lists = moved(sheet.lists)?.map((list) => (list.from ? { ...list, from: shiftArea(list.from, axis, at, count) ?? undefined } : list))
+  const page = sheet.page?.area ? { ...sheet.page, area: shiftArea(sheet.page.area, axis, at, count) ?? undefined } : sheet.page
+  const sparks = sheet.sparks?.flatMap((spark) => {
+    const where = shiftArea({ left: spark.col, right: spark.col, top: spark.row, bottom: spark.row }, axis, at, count)
+    const data = shiftArea(spark.data, axis, at, count)
+    return where && data ? [{ ...spark, col: where.left, row: where.top, data }] : []
+  })
+  return { ...sheet, merges, charts: moved(sheet.charts), rules: moved(sheet.rules), tables: moved(sheet.tables), lists, page, sparks, filter, freeze }
+}
+
+/** Pivot-Tabellen, die aus dem geänderten Blatt rechnen, behalten ihre Quelle */
+function shiftPivot(sheet: Sheet, source: string, axis: 'row' | 'col', at: number, count: number): Sheet {
+  if (sheet.pivot?.sheet.toLowerCase() !== source) return sheet
+  const area = shiftArea(sheet.pivot.area, axis, at, count)
+  if (!area) return { ...sheet, pivot: undefined }
+  // Die Felder zählen ab dem linken Rand, eingefügte Spalten davor verschieben nichts
+  const field = (offset: number) => {
+    const col = sheet.pivot!.area.left + offset
+    const next = axis === 'row' ? col : (shiftArea({ left: col, right: col, top: 0, bottom: 0 }, axis, at, count)?.left ?? area.left)
+    return Math.max(0, Math.min(area.right - area.left, next - area.left))
+  }
+  return { ...sheet, pivot: { ...sheet.pivot, area, row: field(sheet.pivot.row), col: sheet.pivot.col === null ? null : field(sheet.pivot.col), value: field(sheet.pivot.value) } }
 }
 
 /**
@@ -347,15 +472,29 @@ export function shiftLines(book: Workbook, index: number, axis: 'row' | 'col', a
       })
       cells[cellName(col, row)] = { ...cell, v }
     }
-    if (i !== index) return { ...sheet, cells }
+    if (i !== index) return shiftPivot({ ...sheet, cells }, name, axis, at, count)
     const shifted = shiftExtras(sheet, axis, at, count)
-    if (axis !== 'col') return { ...shifted, cells }
+    const moveList = (list: number[] | undefined) => {
+      const next = list?.flatMap((n) => {
+        const m = move(n)
+        return m === null || m >= limit ? [] : [m]
+      })
+      return next?.length ? next : undefined
+    }
+    if (axis !== 'col') {
+      const heights: Record<number, number> = {}
+      for (const [row, height] of Object.entries(sheet.heights ?? {})) {
+        const next = move(Number(row))
+        if (next !== null && next < limit) heights[next] = height
+      }
+      return { ...shifted, cells, hideRows: moveList(sheet.hideRows), heights: Object.keys(heights).length ? heights : undefined }
+    }
     const widths: Record<number, number> = {}
     for (const [col, width] of Object.entries(sheet.widths)) {
       const next = move(Number(col))
       if (next !== null) widths[next] = width
     }
-    return { ...shifted, cells, widths }
+    return { ...shifted, cells, widths, hideCols: moveList(sheet.hideCols) }
   })
   return { sheets }
 }
@@ -366,6 +505,7 @@ export function renameSheet(book: Workbook, index: number, name: string): Workbo
     sheets: book.sheets.map((sheet, i) => ({
       ...sheet,
       name: i === index ? name : sheet.name,
+      pivot: sheet.pivot?.sheet.toLowerCase() === old ? { ...sheet.pivot, sheet: name } : sheet.pivot,
       cells: Object.fromEntries(
         Object.entries(sheet.cells).map(([key, cell]) => [key, { ...cell, v: mapRefs(cell.v, (t) => (t.sheet?.toLowerCase() === old ? { sheet: name, a: t.a, b: t.b } : t)) }])
       )
@@ -381,6 +521,15 @@ function extras(data: any): Partial<Sheet> {
   const list = (value: unknown): any[] => (Array.isArray(value) ? value.slice(0, 500) : [])
   const size = (n: unknown, low: number, high: number, other: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : other)
   const result: Partial<Sheet> = {}
+
+  const hidden = (value: unknown, limit: number) => [...new Set(list(Array.isArray(value) ? value.slice(0, 20000) : []).filter((n) => whole(n, limit)))].sort((a, b) => a - b) as number[]
+  const hideRows = hidden(data?.hideRows, ROWS)
+  if (hideRows.length) result.hideRows = hideRows
+  const hideCols = hidden(data?.hideCols, COLS)
+  if (hideCols.length) result.hideCols = hideCols
+  const heights: Record<number, number> = {}
+  for (const [row, height] of Object.entries(data?.heights ?? {}).slice(0, 20000)) if (whole(Number(row), ROWS) && typeof height === 'number') heights[Number(row)] = size(height, 8, 400, ROW_HEIGHT)
+  if (Object.keys(heights).length) result.heights = heights
 
   const merges: Area[] = []
   for (const entry of list(data?.merges)) {
@@ -414,6 +563,57 @@ function extras(data: any): Partial<Sheet> {
     return [{ area: a, kind: r.kind, a: text(r.a), b: text(r.b), color: ['red', 'yellow', 'green'].includes(r.color) ? r.color : 'red' }]
   })
   if (rules.length) result.rules = rules
+
+  const lists = list(data?.lists).flatMap((l): DropList[] => {
+    const a = area(l?.area)
+    if (!a) return []
+    const items = list(l.items).filter((v) => typeof v === 'string').map((v: string) => v.slice(0, 200))
+    const from = area(l.from)
+    return items.length || from ? [{ area: a, items, ...(from && { from }) }] : []
+  })
+  if (lists.length) result.lists = lists
+
+  const tables = list(data?.tables).flatMap((t): Table[] => {
+    const a = area(t?.area)
+    return a ? [{ area: a, style: ['pink', 'blue', 'green', 'gray'].includes(t.style) ? t.style : 'pink' }] : []
+  })
+  if (tables.length) result.tables = tables
+
+  const sparks = list(data?.sparks).flatMap((s): Spark[] => {
+    const d = area(s?.data)
+    return d && whole(s.col, COLS) && whole(s.row, ROWS) && ['line', 'column'].includes(s.type) ? [{ col: s.col, row: s.row, data: d, type: s.type }] : []
+  })
+  if (sparks.length) result.sparks = sparks
+  if (data?.protected === true) result.protected = true
+  if (typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) result.color = data.color
+  if (data?.hidden === true) result.hidden = true
+
+  const page = data?.page
+  if (page && typeof page === 'object') {
+    const one = <T extends string>(value: unknown, allowed: T[]): T => (allowed.includes(value as T) ? (value as T) : allowed[0])
+    const printed = area(page.area)
+    result.page = {
+      margin: one(page.margin, ['normal', 'wide', 'narrow']),
+      orientation: one(page.orientation, ['auto', 'portrait', 'landscape']),
+      paper: one(page.paper, ['A4', 'A3', 'A5']),
+      fit: one(page.fit, ['width', 'page', 'none', 'custom']),
+      ...(page.fit === 'custom' && { zoom: size(page.zoom, 25, 400, 100) }),
+      repeat: page.repeat === true,
+      numbers: page.numbers === true,
+      grid: page.grid === true,
+      headings: page.headings === true,
+      ...(printed && { area: printed })
+    }
+  }
+
+  const pivot = data?.pivot
+  const source = area(pivot?.area)
+  if (source && typeof pivot.sheet === 'string') {
+    const width = source.right - source.left + 1
+    const field = (n: unknown): n is number => whole(n, width)
+    if (field(pivot.row) && field(pivot.value) && (pivot.col === null || field(pivot.col)) && ['sum', 'count', 'average', 'max', 'min'].includes(pivot.fn))
+      result.pivot = { sheet: pivot.sheet.slice(0, 31), area: source, row: pivot.row, col: pivot.col, value: pivot.value, fn: pivot.fn }
+  }
   return result
 }
 
@@ -437,7 +637,9 @@ export function normalizeWorkbook(value: unknown): Workbook {
           align: ['left', 'center', 'right'].includes(s.align) ? s.align : undefined,
           valign: ['top', 'middle'].includes(s.valign) ? s.valign : undefined,
           format: ['standard', 'number', 'currency', 'percent', 'date', 'text'].includes(s.format) ? s.format : undefined,
-          decimals: Number.isInteger(s.decimals) && s.decimals >= 0 && s.decimals <= 10 ? s.decimals : undefined
+          decimals: Number.isInteger(s.decimals) && s.decimals >= 0 && s.decimals <= 10 ? s.decimals : undefined,
+          link: typeof s.link === 'string' && /^(https?:\/\/|mailto:)/i.test(s.link) && s.link.length < 2000 ? s.link : undefined,
+          unlocked: s.unlocked === true
         }
       : undefined
   return {
@@ -445,7 +647,7 @@ export function normalizeWorkbook(value: unknown): Workbook {
       const cells: Record<string, Cell> = {}
       for (const [key, cell] of Object.entries<any>(sheet?.cells ?? {})) {
         if (!/^[A-Z]{1,2}[1-9]\d{0,4}$/.test(key) || typeof cell?.v !== 'string') continue
-        const next = tidy({ v: cell.v.slice(0, 32000), s: style(cell.s) })
+        const next = tidy({ v: cell.v.slice(0, 32000), s: style(cell.s), note: typeof cell.note === 'string' ? cell.note.slice(0, 4000) : undefined })
         if (next) cells[key] = next
       }
       const widths: Record<number, number> = {}

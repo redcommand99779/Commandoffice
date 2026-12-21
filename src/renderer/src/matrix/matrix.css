@@ -645,3 +645,148 @@
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
+
+/* Kommentare */
+.cell.noted {
+  overflow: visible;
+}
+
+.note-mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 7px solid var(--pink);
+  border-left: 7px solid transparent;
+}
+
+.note-bubble {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #1d1236;
+  background: #fff8d6;
+  border: 1px solid #d9c36a;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+}
+
+.note-bubble.floating {
+  position: fixed;
+  z-index: 55;
+}
+
+/* Auswahllisten */
+.list-button {
+  position: absolute;
+  z-index: 4;
+  width: 18px;
+  padding: 0;
+  font-size: 11px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--pink);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.menu.list-menu {
+  max-height: 300px;
+  overflow: auto;
+}
+
+/* Menüband */
+.table-swatch {
+  width: 28px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.page-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.page-choice span {
+  width: 76px;
+}
+
+.page-choice select {
+  width: 140px;
+}
+
+.mail-dialog textarea {
+  resize: vertical;
+}
+
+/* Ausdruck mit Gitternetzlinien und Köpfen */
+.matrix-print table.gridded td,
+.matrix-print table.gridded th {
+  border: 1px solid #bbbbbb;
+}
+
+.matrix-print table.gridded td.bordered {
+  border: 1px solid black;
+}
+
+.matrix-print th {
+  font: 11px 'Segoe UI', sans-serif;
+  color: #555555;
+  text-align: center;
+  background: #f1f1f1;
+}
+
+/* Lange Menüs (Funktionen) scrollen */
+.matrix .menu {
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+
+/* Sparklines und Links */
+.spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.spark-line {
+  stroke: #257de0;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.spark-dot,
+.spark-bar {
+  fill: #257de0;
+}
+
+.spark-negative {
+  fill: #ec4647;
+}
+
+:root[data-theme='dark'] .spark-line {
+  stroke: #338ced;
+}
+
+:root[data-theme='dark'] .spark-dot,
+:root[data-theme='dark'] .spark-bar {
+  fill: #338ced;
+}
+
+.cell > span {
+  position: relative;
+}
+
+.matrix-print thead {
+  display: table-header-group;
+}

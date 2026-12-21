@@ -32,6 +32,7 @@ const api = {
 
   askUnsaved: (name: string): Promise<'save' | 'discard' | 'cancel'> => ipcRenderer.invoke('dialog:unsaved', name),
   showError: (message: string): Promise<void> => ipcRenderer.invoke('dialog:error', message),
+  showInfo: (message: string): Promise<void> => ipcRenderer.invoke('dialog:info', message),
 
   pickImage: (): Promise<string | null> => ipcRenderer.invoke('image:pick'),
   edit: (action: 'cut' | 'copy' | 'paste' | 'pasteText'): Promise<void> => ipcRenderer.invoke('edit:do', action),

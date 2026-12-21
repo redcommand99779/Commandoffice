@@ -8,11 +8,13 @@ import { showSettings } from '../settings'
 import { Button } from '../ui'
 import { fileName } from '../useDocument'
 import ChartSvg from './Chart'
-import { chartData, filterArea, hiddenRows, marks } from './features'
-import { calculator, cellName, colIndex, display, isError } from './formula'
-import Grid, { fontPx, type Clipboard } from './Grid'
+import { LinkDialog, ListDialog, NoteDialog, NumberDialog, PivotDialog, SplitDialog, type PivotChoice } from './Dialogs'
+import { cellStyles, chartData, filterArea, hiddenRows, listAt, marks } from './features'
+import { calculator, cellName, colIndex, colName, display, isError } from './formula'
+import Grid, { fontPx, textWidth, type Clipboard } from './Grid'
 import MatrixRibbon, { type RibbonActions, type Tab } from './MatrixRibbon'
-import { bounded, clear, COL_WIDTH, COLS, extent, fill, inside, merge, mergeAt, newSheet, overlaps, region, renameSheet, ROW_HEIGHT, ROWS, sameArea, setStyle, shiftLines, sortRows, unmerge, used, type Chart, type ChartType, type RuleKind, type Style } from './model'
+import { bounded, clear, COL_WIDTH, COLS, defaultPage, extent, fill, inside, merge, mergeAt, newSheet, overlaps, position, region, renameSheet, ROW_HEIGHT, ROWS, removeDuplicates, sameArea, setHeight, setHidden, setStyle, shiftLines, sortRows, splitText, unmerge, used, withCells, type Area, type Chart, type ChartType, type Page, type Pivot, type RuleKind, type Sheet, type Spark, type Style, type TableStyle } from './model'
+import { buildPivot } from './pivot'
 import RuleDialog, { type NewRule } from './RuleDialog'
 import type { WorkbookActions } from './useWorkbook'
 import './matrix.css'
@@ -25,7 +27,7 @@ type Props = {
   onOpen: (path?: string) => void
 }
 
-const tabs: Tab[] = ['Start', 'Einfügen', 'Formeln', 'Daten', 'Ansicht']
+const tabs: Tab[] = ['Start', 'Einfügen', 'Seitenlayout', 'Formeln', 'Daten', 'Überprüfen', 'Ansicht']
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
 const number = (value: number) => display(Number(value.toPrecision(12)))
 
@@ -41,10 +43,14 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   const [replacement, setReplacement] = useState('')
   const [name, setName] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ index: number; name: string } | null>(null)
+  const [tabMenu, setTabMenu] = useState<{ index: number; x: number; y: number } | null>(null)
   const [printing, setPrinting] = useState<'paper' | 'pdf' | null>(null)
   const [painting, setPainting] = useState(false)
   const [chartId, setChartId] = useState<string | null>(null)
   const [ruleKind, setRuleKind] = useState<RuleKind | null>(null)
+  const [dialog, setDialog] = useState<'list' | 'note' | 'pivot' | 'height' | 'width' | 'link' | 'split' | null>(null)
+  const [pivotSource, setPivotSource] = useState<Area | null>(null)
+  const [showNotes, setShowNotes] = useState(false)
 
   const input = useRef<HTMLTextAreaElement>(null)
   const clipboard = useRef<Clipboard>(null)
@@ -72,8 +78,20 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
   })
 
   useEffect(() => {
+    if (!tabMenu) return
+    const close = (event: Event) => {
+      if (event.type === 'mousedown' ? (event.target as HTMLElement).closest?.('.tab-menu') : (event as KeyboardEvent).key !== 'Escape') return
+      setTabMenu(null)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => (document.removeEventListener('mousedown', close), document.removeEventListener('keydown', close))
+  }, [tabMenu])
+
+  useEffect(() => {
     setChartId(null)
     setRuleKind(null)
+    setDialog(null)
   }, [sheetIndex, book.path])
 
   // Strg+Mausrad zoomt die Tabelle
@@ -276,7 +294,243 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
     act(() => book.change((now) => ({ ...now, rules: [...(now.rules ?? []), { ...rule, area }] })))
   }
 
+  // ---- Tabellenvorlage, Auswahlliste, Kommentare
+
+  const list = listAt(sheet, anchor.col, anchor.row)
+  const inTable = !!sheet.tables?.some((t) => overlaps(filterArea(sheet, { area: t.area, excluded: {} }), area))
+  const note = sheet.cells[activeKey]?.note
+
+  /** Die Liste, um die es geht: die Markierung oder der zusammenhängende Block um die Zelle */
+  const listed = () => (area.left === area.right && area.top === area.bottom ? region(sheet, anchor.col, anchor.row) : bounded(sheet, area))
+
+  function formatTable(style: TableStyle) {
+    act(() => {
+      const source = listed()
+      if (!used(sheet, source).length) return void window.api.showError('Markiere zuerst eine Tabelle mit Überschriften.')
+      // Eine vorhandene Vorlage bekommt nur die neue Farbe
+      const old = sheet.tables?.find((t) => overlaps(filterArea(sheet, { area: t.area, excluded: {} }), source))
+      book.change((now) => ({
+        ...now,
+        tables: [...(now.tables ?? []).filter((t) => !overlaps(t.area, old?.area ?? source)), { area: old?.area ?? source, style }],
+        filter: now.filter ?? (old ? undefined : { area: source, excluded: {} })
+      }))
+    })
+  }
+
+  function removeTable() {
+    act(() =>
+      book.change((now) => {
+        const gone = now.tables?.filter((t) => overlaps(filterArea(now, { area: t.area, excluded: {} }), area)) ?? []
+        const filter = now.filter && gone.some((t) => t.area.left === now.filter!.area.left && t.area.top === now.filter!.area.top) ? undefined : now.filter
+        return { ...now, tables: now.tables?.filter((t) => !gone.includes(t)), filter }
+      })
+    )
+  }
+
+  const listSource = () => (!list ? '' : list.from ? `=${cellName(list.from.left, list.from.top)}:${cellName(list.from.right, list.from.bottom)}` : list.items.join('; '))
+
+  function applyList(source: string) {
+    const match = source.toUpperCase().replace(/\$/g, '').match(/^=([A-Z]{1,2})(\d{1,5}):([A-Z]{1,2})(\d{1,5})$/)
+    if (source.startsWith('=') && !match) return void window.api.showError('Gib den Bereich so an: =A1:A5')
+    const from = match ? { left: colIndex(match[1]), top: Number(match[2]) - 1, right: colIndex(match[3]), bottom: Number(match[4]) - 1 } : undefined
+    const items = from ? [] : [...new Set(source.split(';').map((item) => item.trim()).filter(Boolean))]
+    if (!from && !items.length) return
+    setDialog(null)
+    act(() => book.change((now) => ({ ...now, lists: [...(now.lists ?? []).filter((l) => !overlaps(l.area, area)), { area: bounded(sheet, area), items, ...(from && { from }) }] })))
+  }
+
+  function setNote(text: string) {
+    setDialog(null)
+    act(() => {
+      if (text === (note ?? '')) return
+      book.change((now) => withCells(now, [[activeKey, { ...(now.cells[activeKey] ?? { v: '' }), note: text || undefined }]]))
+    })
+  }
+
+  function gotoNote(step: 1 | -1) {
+    act(() => {
+      const order = (p: { col: number; row: number }) => p.row * COLS + p.col
+      const notes = Object.keys(sheet.cells)
+        .filter((key) => sheet.cells[key].note)
+        .map(position)
+        .sort((a, b) => order(a) - order(b))
+      if (!notes.length) return
+      const here = order(anchor)
+      const next = step > 0 ? (notes.find((p) => order(p) > here) ?? notes[0]) : ([...notes].reverse().find((p) => order(p) < here) ?? notes[notes.length - 1])
+      book.select(next)
+    })
+  }
+
+  // ---- Pivot-Tabelle
+
+  function newPivot() {
+    act(() => {
+      const source = listed()
+      if (source.bottom <= source.top || !used(sheet, source).length) return void window.api.showError('Markiere zuerst eine Tabelle mit Überschriften.')
+      setPivotSource(source)
+      setDialog('pivot')
+    })
+  }
+
+  function createPivot(choice: PivotChoice) {
+    setDialog(null)
+    if (!pivotSource) return
+    act(() => {
+      const current = book.now.current.book
+      const definition: Pivot = { sheet: sheet.name, area: pivotSource, ...choice }
+      const built = buildPivot(current, definition)
+      if (!built) return
+      let n = 1
+      while (current.sheets.some((s) => s.name.toLowerCase() === `pivot${n}`)) n++
+      const sheets = [...current.sheets, { ...newSheet(`Pivot${n}`), ...built, pivot: definition }]
+      book.apply({ sheets }, { sheet: sheets.length - 1, anchor: { col: 0, row: 0 }, focus: { col: 0, row: 0 } })
+    })
+  }
+
+  function refreshPivot() {
+    act(() => {
+      const built = sheet.pivot && buildPivot(book.now.current.book, sheet.pivot)
+      if (!built) return void window.api.showError('Das Blatt mit den Daten gibt es nicht mehr.')
+      // Eigene Breiten bleiben, der Inhalt wird neu gerechnet
+      book.change((now) => ({ ...now, cells: built.cells, widths: { ...built.widths, ...now.widths } }))
+    })
+  }
+
+  // ---- Zellenformatvorlagen, Links, Sparklines, Datentools, Schutz
+
+  function cellStyle(key: string) {
+    act(() => {
+      const found = cellStyles.find((entry) => entry.key === key)
+      if (!found) return
+      book.change((now) => setStyle(found.replace ? clear(now, area, 'styles') : now, area, found.style))
+    })
+  }
+
+  function applyLink(url: string) {
+    if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(url) && !/^(https?:\/\/|mailto:)/i.test(url)) return void window.api.showError('Das ist keine gültige Adresse.')
+    const address = /^(https?:\/\/|mailto:)/i.test(url) ? url : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(url) ? `mailto:${url}` : `https://${url}`
+    if (!/^(https?:\/\/|mailto:)\S+$/i.test(address)) return void window.api.showError('Das ist keine gültige Adresse.')
+    setDialog(null)
+    act(() =>
+      book.change((now) => {
+        const next = setStyle(now, area, { link: address })
+        // Eine leere Zelle zeigt die Adresse
+        return area.left === area.right && area.top === area.bottom && !(now.cells[activeKey]?.v ?? '') ? withCells(next, [[activeKey, { ...next.cells[activeKey], v: url }]]) : next
+      })
+    )
+  }
+
+  function insertSpark(type: Spark['type']) {
+    act(() => {
+      const source = bounded(sheet, area)
+      if (!used(sheet, source).some(({ col, row }) => typeof values(sheetIndex, col, row) === 'number')) return void window.api.showError('Markiere zuerst Zahlen für die Sparklines.')
+      if (source.right + 1 >= COLS) return
+      const added: Spark[] = []
+      if (source.right > source.left) for (let row = source.top; row <= Math.min(source.bottom, source.top + 199); row++) added.push({ col: source.right + 1, row, data: { ...source, top: row, bottom: row }, type })
+      else added.push({ col: source.right + 1, row: source.top, data: source, type })
+      book.change((now) => ({ ...now, sparks: [...(now.sparks ?? []).filter((s) => !added.some((a) => a.col === s.col && a.row === s.row)), ...added] }))
+    })
+  }
+
+  function removeSparks() {
+    act(() => book.change((now) => ({ ...now, sparks: now.sparks?.filter((s) => !inside(area, s.col, s.row) && !overlaps(s.data, area)) })))
+  }
+
+  function dedupe() {
+    act(() => {
+      const single = area.left === area.right && area.top === area.bottom
+      const target = single ? region(sheet, anchor.col, anchor.row) : bounded(sheet, area)
+      const first = target.top + (single ? 1 : 0)
+      if (target.bottom < first) return
+      const { sheet: next, removed } = removeDuplicates(sheet, target, single)
+      if (removed) book.change(() => next)
+      void window.api.showInfo(removed ? `${removed} doppelte Zeilen entfernt, ${target.bottom - first + 1 - removed} eindeutige bleiben.` : 'Es wurden keine doppelten Zeilen gefunden.')
+    })
+  }
+
+  function split(separator: string) {
+    setDialog(null)
+    act(() => book.change((now) => splitText(now, bounded(now, area), separator)))
+  }
+
+  const locked = !style.unlocked
+  const toggleProtect = () => act(() => book.change((now) => ({ ...now, protected: now.protected ? undefined : true })))
+  const toggleLock = () => act(() => book.change((now) => setStyle(now, area, { unlocked: locked })))
+
+  // ---- Zeilenhöhe, Spaltenbreite, Ausblenden
+
+  const lastRowOf = () => Math.min(area.bottom, area.top + 1999, ROWS - 1)
+  const lastColOf = () => Math.min(area.right, COLS - 1)
+
+  function formatCells(kind: 'rowHeight' | 'colWidth' | 'fitRows' | 'fitCols' | 'hideRows' | 'hideCols' | 'unhide') {
+    act(() => {
+      if (kind === 'rowHeight') return setDialog('height')
+      if (kind === 'colWidth') return setDialog('width')
+      if (kind === 'fitRows') return book.change((now) => setHeight(now, area.top, lastRowOf(), null))
+      if (kind === 'hideRows') return book.change((now) => setHidden(now, 'row', area.top, Math.min(area.bottom, ROWS - 1), true))
+      if (kind === 'hideCols') return book.change((now) => setHidden(now, 'col', area.left, lastColOf(), true))
+      if (kind === 'unhide') return book.change((now) => setHidden(setHidden(now, 'row', area.top, Math.min(area.bottom, ROWS - 1), false), 'col', area.left, lastColOf(), false))
+      // Optimale Spaltenbreite: so breit wie der längste Eintrag
+      const widths = { ...sheet.widths }
+      for (let col = area.left; col <= lastColOf(); col++) {
+        let widest = 0
+        for (const { cell, row } of used(sheet, { left: col, right: col, top: 0, bottom: ROWS - 1 })) {
+          const text = display(values(sheetIndex, col, row), cell.s?.format, cell.s?.decimals)
+          widest = Math.max(widest, ...text.split('\n').map((line) => textWidth(line, cell.s, 1)))
+        }
+        widths[col] = widest ? Math.min(600, Math.ceil(widest) + 14) : COL_WIDTH
+      }
+      book.change((now) => ({ ...now, widths }))
+    })
+  }
+
+  function applySize(kind: 'height' | 'width', value: number) {
+    setDialog(null)
+    act(() => {
+      if (kind === 'height') return book.change((now) => setHeight(now, area.top, lastRowOf(), Math.max(8, Math.min(400, Math.round(value)))))
+      const widths = { ...sheet.widths }
+      for (let col = area.left; col <= lastColOf(); col++) widths[col] = Math.max(24, Math.min(600, Math.round(value)))
+      book.change((now) => ({ ...now, widths }))
+    })
+  }
+
+  const page: Page = sheet.page ?? defaultPage
+  const setPage = (patch: Partial<Page>) => act(() => book.change((now) => ({ ...now, page: { ...(now.page ?? defaultPage), ...patch } })))
+
   const actions: RibbonActions = {
+    cellStyle,
+    hasLink: !!style.link,
+    editLink: () => act(() => setDialog('link')),
+    removeLink: () => act(() => book.change((now) => setStyle(now, area, { link: undefined }))),
+    insertSpark,
+    removeSparks,
+    dedupe,
+    splitText: () => act(() => setDialog('split')),
+    protectedSheet: !!sheet.protected,
+    toggleProtect,
+    locked,
+    toggleLock,
+    formatCells,
+    inTable,
+    formatTable,
+    removeTable,
+    hasList: !!list,
+    editList: () => act(() => setDialog('list')),
+    removeList: () => act(() => book.change((now) => ({ ...now, lists: now.lists?.filter((l) => !overlaps(l.area, area)) }))),
+    newPivot,
+    isPivot: !!sheet.pivot,
+    refreshPivot,
+    hasNote: !!note,
+    anyNotes: Object.values(sheet.cells).some((c) => c.note),
+    editNote: () => act(() => setDialog('note')),
+    deleteNote: () => setNote(''),
+    gotoNote,
+    showNotes,
+    setShowNotes,
+    page,
+    setPage,
+    setPrintArea: (set) => setPage({ area: set ? bounded(sheet, area) : undefined }),
+    print,
     fontStep: (step) => {
       const size = style.size ?? 11
       const next = step > 0 ? (sizes.find((s) => s > size) ?? 72) : ([...sizes].reverse().find((s) => s < size) ?? 8)
@@ -384,6 +638,48 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
       const sheets = book.now.current.book.sheets.filter((_, i) => i !== index)
       book.apply({ sheets }, { sheet: Math.min(index, sheets.length - 1), anchor: { col: 0, row: 0 }, focus: { col: 0, row: 0 } })
     })
+  }
+
+  const tabColors: [string, string][] = [
+    ['Pink', '#ff3fb4'],
+    ['Blau', '#257de0'],
+    ['Grün', '#00b894'],
+    ['Orange', '#f47230'],
+    ['Lila', '#6a4ce2']
+  ]
+
+  /** Ändert die Blätter, ohne die Auswahl zu verlieren; select: Nummer des Blatts, das danach aktiv ist */
+  function editSheets(edit: (sheets: Sheet[]) => Sheet[], select: number = sheetIndex) {
+    act(() => {
+      const sheets = edit(book.now.current.book.sheets)
+      book.apply({ sheets }, select === sheetIndex ? {} : { sheet: select, anchor: { col: 0, row: 0 }, focus: { col: 0, row: 0 } })
+    })
+  }
+
+  function copySheet(index: number) {
+    const source = book.book.sheets[index]
+    let n = 2
+    const base = source.name.slice(0, 26)
+    while (book.book.sheets.some((s) => s.name.toLowerCase() === `${base} (${n})`.toLowerCase())) n++
+    editSheets((sheets) => [...sheets.slice(0, index + 1), { ...source, name: `${base} (${n})` }, ...sheets.slice(index + 1)], index + 1)
+  }
+
+  function moveSheet(index: number, by: -1 | 1) {
+    const sheets = book.book.sheets
+    let to = index + by
+    while (sheets[to]?.hidden) to += by
+    if (to < 0 || to >= sheets.length) return
+    editSheets((list) => {
+      const next = [...list]
+      ;[next[index], next[to]] = [next[to], next[index]]
+      return next
+    }, sheetIndex === index ? to : sheetIndex === to ? index : sheetIndex)
+  }
+
+  function hideSheet(index: number) {
+    const other = book.book.sheets.findIndex((s, i) => i !== index && !s.hidden)
+    if (other < 0) return
+    editSheets((sheets) => sheets.map((s, i) => (i === index ? { ...s, hidden: true } : s)), sheetIndex === index ? other : sheetIndex)
   }
 
   function startRename(index: number, name: string) {
@@ -554,8 +850,27 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
         </div>
       )}
 
-      <Grid book={book} values={values} zoom={zoom} showFormulas={showFormulas} gridlines={gridlines} handles={{ input, clipboard, valuesOnly, painter }} onInsertLines={insertLines} chartId={chartId} onChart={setChartId} />
+      <Grid book={book} values={values} zoom={zoom} showFormulas={showFormulas} gridlines={gridlines} handles={{ input, clipboard, valuesOnly, painter }} onInsertLines={insertLines} chartId={chartId} onChart={setChartId} showNotes={showNotes} onNote={actions.editNote} onDeleteNote={actions.deleteNote} />
 
+      {dialog === 'height' && <NumberDialog title="Zeilenhöhe" label="Höhe in Punkten" initial={sheet.heights?.[anchor.row] ?? ROW_HEIGHT} min={8} max={400} onClose={() => (setDialog(null), focusGrid())} onApply={(n) => applySize('height', n)} />}
+      {dialog === 'width' && <NumberDialog title="Spaltenbreite" label="Breite in Punkten" initial={sheet.widths[anchor.col] ?? COL_WIDTH} min={24} max={600} onClose={() => (setDialog(null), focusGrid())} onApply={(n) => applySize('width', n)} />}
+      {dialog === 'link' && <LinkDialog initial={style.link ?? ''} onClose={() => (setDialog(null), focusGrid())} onApply={applyLink} />}
+      {dialog === 'split' && <SplitDialog onClose={() => (setDialog(null), focusGrid())} onApply={split} />}
+      {dialog === 'list' && <ListDialog initial={listSource()} onClose={() => (setDialog(null), focusGrid())} onApply={applyList} />}
+      {dialog === 'note' && <NoteDialog initial={note ?? ''} onClose={() => (setDialog(null), focusGrid())} onApply={setNote} />}
+      {dialog === 'pivot' && pivotSource && (
+        <PivotDialog
+          area={pivotSource}
+          headings={Array.from({ length: pivotSource.right - pivotSource.left + 1 }, (_, i) => display(values(sheetIndex, pivotSource.left + i, pivotSource.top)))}
+          // Die erste Spalte mit Zahlen ist als Wertefeld vorgeschlagen
+          numeric={Math.max(
+            0,
+            Array.from({ length: pivotSource.right - pivotSource.left + 1 }, (_, i) => i).find((i) => typeof values(sheetIndex, pivotSource.left + i, pivotSource.top + 1) === 'number') ?? 0
+          )}
+          onClose={() => (setDialog(null), focusGrid())}
+          onApply={createPivot}
+        />
+      )}
       {ruleKind && <RuleDialog kind={ruleKind} onClose={() => (setRuleKind(null), focusGrid())} onApply={addRule} />}
 
       <div className="sheetbar">
@@ -573,7 +888,16 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
               onKeyDown={(e) => (e.key === 'Enter' ? (e.preventDefault(), finishRename()) : e.key === 'Escape' && cancelRename())}
             />
           ) : (
-            <span key={index} className={index === sheetIndex ? 'sheettab active' : 'sheettab'}>
+            <span
+              key={index}
+              className={index === sheetIndex ? 'sheettab active' : 'sheettab'}
+              hidden={entry.hidden}
+              style={entry.color ? { borderBottom: `3px solid ${entry.color}`, borderRadius: '6px 6px 0 0' } : undefined}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setTabMenu({ index, x: e.clientX, y: e.clientY })
+              }}
+            >
               <button type="button" data-keep onClick={() => (book.setSheet(index), focusGrid())} onDoubleClick={() => startRename(index, entry.name)} title="Doppelklick zum Umbenennen">
                 {entry.name}
               </button>
@@ -588,6 +912,25 @@ export default function MatrixView({ book, hidden, onBack, onNew, onOpen }: Prop
         <button type="button" className="sheet-add" aria-label="Neues Blatt" title="Neues Blatt" onClick={addSheet}>
           <Add16Regular />
         </button>
+        {tabMenu && (
+          <div className="menu context tab-menu" style={{ position: 'fixed', left: Math.min(tabMenu.x, window.innerWidth - 240), bottom: window.innerHeight - tabMenu.y + 6, top: 'auto' }} onMouseDown={(e) => (e.preventDefault(), e.stopPropagation())}>
+            <MenuItem label="Umbenennen" onClick={() => (setTabMenu(null), startRename(tabMenu.index, book.book.sheets[tabMenu.index].name))} />
+            <MenuItem label="Blatt kopieren" onClick={() => (setTabMenu(null), copySheet(tabMenu.index))} />
+            <MenuItem label="Nach links verschieben" disabled={!book.book.sheets.slice(0, tabMenu.index).some((s) => !s.hidden)} onClick={() => (setTabMenu(null), moveSheet(tabMenu.index, -1))} />
+            <MenuItem label="Nach rechts verschieben" disabled={!book.book.sheets.slice(tabMenu.index + 1).some((s) => !s.hidden)} onClick={() => (setTabMenu(null), moveSheet(tabMenu.index, 1))} />
+            <div className="menu-separator" />
+            {tabColors.map(([name, color]) => (
+              <MenuItem key={color} label={`Registerfarbe ${name}`} checked={book.book.sheets[tabMenu.index].color === color} onClick={() => (setTabMenu(null), editSheets((sheets) => sheets.map((s, i) => (i === tabMenu.index ? { ...s, color } : s))))} />
+            ))}
+            <MenuItem label="Keine Registerfarbe" onClick={() => (setTabMenu(null), editSheets((sheets) => sheets.map((s, i) => (i === tabMenu.index ? { ...s, color: undefined } : s))))} />
+            <div className="menu-separator" />
+            <MenuItem label="Ausblenden" disabled={book.book.sheets.filter((s) => !s.hidden).length < 2} onClick={() => (setTabMenu(null), hideSheet(tabMenu.index))} />
+            {book.book.sheets.map((s, i) =>
+              s.hidden ? <MenuItem key={i} label={`Einblenden: ${s.name}`} onClick={() => (setTabMenu(null), editSheets((sheets) => sheets.map((x, k) => (k === i ? { ...x, hidden: undefined } : x))))} /> : null
+            )}
+            <MenuItem label="Löschen" disabled={book.book.sheets.length < 2} onClick={() => (setTabMenu(null), removeSheet(tabMenu.index))} />
+          </div>
+        )}
       </div>
 
       <footer className="statusbar">
@@ -622,6 +965,7 @@ function PrintTable({ book, values }: { book: WorkbookActions; values: ReturnTyp
   const valueAt = (col: number, row: number) => values(sheetIndex, col, row)
   const hidden = hiddenRows(sheet, valueAt)
   const markOf = marks(sheet, valueAt)
+  const page = sheet.page ?? defaultPage
   const end = extent(sheet)
   // Verbundene Zellen mit Inhalt ragen über das Benutzte hinaus
   for (const m of sheet.merges ?? []) {
@@ -629,68 +973,94 @@ function PrintTable({ book, values }: { book: WorkbookActions; values: ReturnTyp
     end.right = Math.max(end.right, m.right)
     end.bottom = Math.max(end.bottom, m.bottom)
   }
-  const cols = Array.from({ length: end.right + 1 }, (_, i) => i)
-  const rows = Array.from({ length: Math.min(end.bottom + 1, 5000) }, (_, i) => i).filter((row) => !hidden.has(row))
+  const printed = page.area ?? end
+  const cols = Array.from({ length: printed.right - printed.left + 1 }, (_, i) => printed.left + i).filter((col) => !sheet.hideCols?.includes(col))
+  const rows = Array.from({ length: Math.min(printed.bottom - printed.top + 1, 5000) }, (_, i) => printed.top + i).filter((row) => !hidden.has(row))
   const widths = cols.map((col) => sheet.widths[col] ?? COL_WIDTH)
-  const total = widths.reduce((a, b) => a + b, 0)
-  // A4 mit 12 mm Rand: 700 Punkte breit im Hochformat, 1030 im Querformat
-  const landscape = total > 700
-  const scale = Math.min(1, (landscape ? 1030 : 700) / total)
+  const headWidth = page.headings ? 40 : 0
+  const total = widths.reduce((a, b) => a + b, headWidth)
+
+  // Papiermaße in Millimetern, bedruckbare Fläche in Bildpunkten
+  const [short, long] = { A4: [210, 297], A3: [297, 420], A5: [148, 210] }[page.paper]
+  const margin = { narrow: 7, normal: 12, wide: 25 }[page.margin]
+  const pixels = (mm: number) => ((mm - 2 * margin) * 96) / 25.4
+  const landscape = page.orientation === 'landscape' || (page.orientation === 'auto' && total > pixels(short))
+  const tall = (rows.length + (page.headings ? 1 : 0)) * ROW_HEIGHT
+  const scale = page.fit === 'custom' ? (page.zoom ?? 100) / 100 : page.fit === 'none' ? 1 : Math.min(1, pixels(landscape ? long : short) / total, page.fit === 'page' ? pixels(landscape ? short : long) / (tall * 1.04) : 1)
+  // Mit Druckbereich kommen nur Diagramme mit, deren Zahlen darin stehen
+  const charts = sheet.charts?.filter((c) => !page.area || overlaps(page.area, c.area))
+
+  /** Leere Zeilen behalten ihre Höhe */
+  const renderRow = (row: number) => (
+      <tr key={row} style={{ height: sheet.heights?.[row] ?? 22 }}>
+        {page.headings && <th>{row + 1}</th>}
+        {cols.map((col) => {
+          const m = mergeAt(sheet, col, row)
+          // Verdeckte Zellen lässt die erste Zelle der Verbindung weg
+          const first = m && col === Math.max(m.left, printed.left) && row === rows.find((r) => inside(m, col, r))
+          if (m && !first) return null
+          const from = m ? { col: m.left, row: m.top } : { col, row }
+          const cell = sheet.cells[cellName(from.col, from.row)]
+          const s = cell?.s
+          const value = cell?.v ? values(sheetIndex, from.col, from.row) : null
+          const text = display(value, s?.format, s?.decimals)
+          const mark = markOf(from.col, from.row, value, text)
+          return (
+            <td
+              key={col}
+              colSpan={m ? Math.min(m.right, printed.right) - Math.max(m.left, printed.left) + 1 : undefined}
+              rowSpan={m ? rows.filter((r) => r >= m.top && r <= m.bottom).length : undefined}
+              className={s?.border ? 'bordered' : undefined}
+              style={{
+                fontFamily: s?.font,
+                fontSize: fontPx(s, 1),
+                fontWeight: s?.b || mark.bold ? 700 : undefined,
+                fontStyle: s?.i ? 'italic' : undefined,
+                textDecoration: s?.u ? 'underline' : undefined,
+                color: mark.color ?? s?.color,
+                backgroundColor: mark.fill ?? s?.fill ?? mark.band,
+                backgroundImage: mark.bar && `linear-gradient(90deg, ${mark.bar.color} ${mark.bar.percent}%, transparent ${mark.bar.percent}%)`,
+                textAlign: s?.align ?? (typeof value === 'number' ? 'right' : 'left'),
+                verticalAlign: s?.valign,
+                whiteSpace: s?.wrap ? 'pre-wrap' : 'pre'
+              }}
+            >
+              {text}
+            </td>
+          )
+        })}
+      </tr>
+  )
 
   return (
     <div className="matrix-print" data-keep>
-      <style>{`@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 12mm; }`}</style>
-      <table style={{ width: total, zoom: scale }}>
+      <style>{`@page { size: ${page.paper} ${landscape ? 'landscape' : 'portrait'}; margin: ${margin}mm; }${page.numbers ? ' @page { @bottom-center { content: "Seite " counter(page) " von " counter(pages); font: 10px sans-serif; color: #555555; } }' : ''}`}</style>
+      <table className={page.grid ? 'gridded' : undefined} style={{ width: total, zoom: scale }}>
         <colgroup>
+          {page.headings && <col style={{ width: headWidth }} />}
           {widths.map((width, col) => (
             <col key={col} style={{ width }} />
           ))}
         </colgroup>
+        {(page.headings || page.repeat) && (
+          <thead>
+            {page.headings && (
+              <tr className="headings">
+                <th />
+                {cols.map((col) => (
+                  <th key={col}>{colName(col)}</th>
+                ))}
+              </tr>
+            )}
+            {page.repeat && rows.length > 0 && renderRow(rows[0])}
+          </thead>
+        )}
         <tbody>
-          {/* Leere Zeilen behalten ihre Höhe */}
-          {rows.map((row) => (
-            <tr key={row} style={{ height: 22 }}>
-              {cols.map((col) => {
-                const m = mergeAt(sheet, col, row)
-                // Verdeckte Zellen lässt die erste Zelle der Verbindung weg
-                const first = m && m.left === col && row === rows.find((r) => inside(m, col, r))
-                if (m && !first) return null
-                const from = m ? { col: m.left, row: m.top } : { col, row }
-                const cell = sheet.cells[cellName(from.col, from.row)]
-                const s = cell?.s
-                const value = cell?.v ? values(sheetIndex, from.col, from.row) : null
-                const text = display(value, s?.format, s?.decimals)
-                const mark = markOf(from.col, from.row, value, text)
-                return (
-                  <td
-                    key={col}
-                    colSpan={m ? Math.min(m.right, end.right) - m.left + 1 : undefined}
-                    rowSpan={m ? rows.filter((r) => r >= m.top && r <= m.bottom).length : undefined}
-                    className={s?.border ? 'bordered' : undefined}
-                    style={{
-                      fontFamily: s?.font,
-                      fontSize: fontPx(s, 1),
-                      fontWeight: s?.b ? 700 : undefined,
-                      fontStyle: s?.i ? 'italic' : undefined,
-                      textDecoration: s?.u ? 'underline' : undefined,
-                      color: mark.color ?? s?.color,
-                      backgroundColor: mark.fill ?? s?.fill,
-                      backgroundImage: mark.bar && `linear-gradient(90deg, ${mark.bar.color} ${mark.bar.percent}%, transparent ${mark.bar.percent}%)`,
-                      textAlign: s?.align ?? (typeof value === 'number' ? 'right' : 'left'),
-                      verticalAlign: s?.valign,
-                      whiteSpace: s?.wrap ? 'pre-wrap' : 'pre'
-                    }}
-                  >
-                    {text}
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
+          {rows.slice(page.repeat ? 1 : 0).map(renderRow)}
         </tbody>
       </table>
       {/* Diagramme stehen im Ausdruck unter der Tabelle */}
-      {sheet.charts?.map((c) => (
+      {charts?.map((c) => (
         <div key={c.id} className="print-chart" style={{ width: Math.min(c.w, 700), height: (c.h * Math.min(c.w, 700)) / c.w }}>
           <ChartSvg type={c.type} title={c.title} data={chartData(sheet, valueAt, c.area)} width={c.w} height={c.h} />
         </div>

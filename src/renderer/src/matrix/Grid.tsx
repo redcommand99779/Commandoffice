@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
 import { MenuItem } from '../Menu'
 import ChartSvg from './Chart'
-import { chartData, columnValues, filterArea, hiddenRows, marks } from './features'
+import { chartData, columnValues, filterArea, hiddenRows, listAt, listItems, marks } from './features'
 import { cellName, colName, display, readInput, serialDate, type Value } from './formula'
+import SparkSvg from './Spark'
 import { areaOf, clear, COL_WIDTH, COLS, copyBlock, extent, fill, inside, mergeAt, pasteBlock, ROW_HEIGHT, ROWS, sameArea, setStyle, sortRows, used, withCells, type Area, type Block, type Cell, type Chart, type Sheet, type Style } from './model'
 import type { Pos, WorkbookActions } from './useWorkbook'
 
@@ -35,6 +36,10 @@ type Props = {
   /** Das angeklickte Diagramm */
   chartId: string | null
   onChart: (id: string | null) => void
+  /** Alle Kommentare gleichzeitig zeigen */
+  showNotes: boolean
+  onNote: () => void
+  onDeleteNote: () => void
 }
 
 const measure = document.createElement('canvas').getContext('2d')!
@@ -42,7 +47,7 @@ const measure = document.createElement('canvas').getContext('2d')!
 /** Schriftgröße in Pixeln. factor 1 entspricht 100 % Zoom. */
 export const fontPx = (style: Style | undefined, factor: number) => ((style?.size ?? 11) * 4 * factor) / 3
 
-function textWidth(text: string, style: Style | undefined, zoom: number) {
+export function textWidth(text: string, style: Style | undefined, zoom: number) {
   measure.font = `${style?.i ? 'italic ' : ''}${style?.b ? 'bold ' : ''}${fontPx(style, zoom)}px "${style?.font ?? 'Calibri'}", sans-serif`
   return measure.measureText(text).width
 }
@@ -73,7 +78,7 @@ function followPointer(move: (event: MouseEvent) => void, done: () => void) {
   window.addEventListener('mouseup', up)
 }
 
-export default function Grid({ book, values, zoom, showFormulas, gridlines, handles, onInsertLines, chartId, onChart }: Props) {
+export default function Grid({ book, values, zoom, showFormulas, gridlines, handles, onInsertLines, chartId, onChart, showNotes, onNote, onDeleteNote }: Props) {
   const { sheet, sheetIndex, anchor, focus, area, editing } = book
   const z = zoom / 100
   const scroller = useRef<HTMLDivElement>(null)
@@ -85,13 +90,18 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
   const [filterMenu, setFilterMenu] = useState<{ col: number; x: number; y: number } | null>(null)
   /** Ein Diagramm, das gerade gezogen oder in der Größe geändert wird */
   const [dragged, setDragged] = useState<Chart | null>(null)
+  const [listMenu, setListMenu] = useState<{ x: number; y: number } | null>(null)
+  /** Der Kommentar unter der Maus */
+  const [bubble, setBubble] = useState<{ x: number; y: number; note: string } | null>(null)
   /** Der per Klick in eine Formel eingefügte Bezug, solange er noch geändert werden kann */
   const pointing = useRef<{ start: number; end: number } | null>(null)
   const caret = useRef<number | null>(null)
 
   // ---- Maße
 
-  const widthOf = (col: number) => Math.round((resize?.col === col ? resize.width : (sheet.widths[col] ?? COL_WIDTH)) * z)
+  const hiddenCols = useMemo(() => new Set(sheet.hideCols), [sheet.hideCols])
+  const sparkAt = useMemo(() => new Map((sheet.sparks ?? []).map((spark) => [`${spark.col},${spark.row}`, spark])), [sheet.sparks])
+  const widthOf = (col: number) => (hiddenCols.has(col) ? 0 : Math.round((resize?.col === col ? resize.width : (sheet.widths[col] ?? COL_WIDTH)) * z))
   const lefts = [0]
   for (let col = 0; col < COLS; col++) lefts.push(lefts[col] + widthOf(col))
   const rowH = Math.round(ROW_HEIGHT * z)
@@ -121,6 +131,7 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       const height = Math.ceil(lines * fontPx(style, z) * 1.3 + 4)
       if (height > (heights.get(row) ?? rowH)) heights.set(row, height)
     }
+    for (const [row, height] of Object.entries(sheet.heights ?? {})) heights.set(Number(row), Math.round(height * z))
     for (const row of hidden) heights.set(row, 0)
     let sum = 0
     return [...heights].sort((a, b) => a[0] - b[0]).map(([row, height]) => ({ row, height, before: sum, after: (sum += height - rowH) }))
@@ -425,7 +436,9 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
     const col = dc > 0 && merged ? merged.right + 1 : dc < 0 && merged ? merged.left - 1 : from.col + dc
     let row = dr > 0 && merged ? merged.bottom + 1 : dr < 0 && merged ? merged.top - 1 : from.row + dr
     while (dr && hidden.has(row)) row += dr
-    return { col, row }
+    let next = col
+    while (dc && hiddenCols.has(next)) next += dc
+    return { col: next, row }
   }
 
   function move(dc: number, dr: number) {
@@ -489,6 +502,18 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
     const lower = key.toLowerCase()
     const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
     const page = Math.max(1, Math.floor(view.height / rowH) - 2)
+
+    // Alt+Pfeil nach unten öffnet die Auswahlliste
+    if (event.altKey && key === 'ArrowDown' && listAt(sheet, anchor.col, anchor.row)) {
+      event.preventDefault()
+      const button = scroller.current!.querySelector('.grid-cells .list-button')
+      if (button) openList(button)
+      return
+    }
+    if (event.shiftKey && key === 'F2') {
+      event.preventDefault()
+      return onNote()
+    }
 
     // Ein angeklicktes Diagramm nimmt Entf und Escape an
     if (chartId && (key === 'Delete' || key === 'Backspace' || key === 'Escape')) {
@@ -564,7 +589,7 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
   const rows = Array.from({ length: lastRow - firstRow + 1 }, (_, i) => firstRow + i)
 
   function renderCell(col: number, row: number) {
-    if (hidden.has(row)) return null
+    if (hidden.has(row) || hiddenCols.has(col)) return null
     const merged = mergeAt(sheet, col, row)
     if (merged && (merged.left !== col || merged.top !== row)) return null
     const key = cellName(col, row)
@@ -600,7 +625,9 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
     }
 
     const mark = markOf(col, row, value, text)
-    const fillColor = mark.fill ?? style?.fill
+    const fillColor = mark.fill ?? style?.fill ?? mark.band
+    const note = cell?.note
+    const spark = sparkAt.get(`${col},${row}`)
     const isHead = filtered && row === filtered.top && col >= filtered.left && col <= filtered.right
 
     const look: CSSProperties = {
@@ -610,20 +637,51 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       height,
       fontFamily: style?.font ? `"${style.font}", sans-serif` : undefined,
       fontSize: fontPx(style, z),
-      fontWeight: style?.b ? 700 : undefined,
+      fontWeight: style?.b || mark.bold ? 700 : undefined,
       fontStyle: style?.i ? 'italic' : undefined,
-      textDecoration: style?.u ? 'underline' : undefined,
-      color: mark.color ?? style?.color ?? (fillColor ? '#1d1236' : undefined),
+      textDecoration: style?.u || style?.link ? 'underline' : undefined,
+      color: mark.color ?? style?.color ?? (style?.link ? '#2563eb' : fillColor ? '#1d1236' : undefined),
       backgroundColor: fillColor,
       backgroundImage: mark.bar && `linear-gradient(90deg, ${mark.bar.color} ${mark.bar.percent}%, transparent ${mark.bar.percent}%)`,
       justifyContent: align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start',
       alignItems: style?.valign === 'top' ? 'flex-start' : style?.valign === 'middle' ? 'center' : undefined,
       textAlign: align
     }
-    const classes = ['cell', style?.wrap && 'wrap', style?.border && 'bordered', overflow && 'overflow', merged && 'merged', isHead && 'filter-head', typeof value === 'object' && value && 'failed']
+    const classes = ['cell', style?.wrap && 'wrap', style?.border && 'bordered', overflow && 'overflow', merged && 'merged', isHead && 'filter-head', note && 'noted', typeof value === 'object' && value && 'failed']
     return (
-      <div key={key} className={classes.filter(Boolean).join(' ')} style={look} data-cell={key}>
+      <div
+        key={key}
+        className={classes.filter(Boolean).join(' ')}
+        style={look}
+        data-cell={key}
+        onMouseEnter={
+          note
+            ? (e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setBubble({ x: r.right + 6, y: r.top, note })
+              }
+            : undefined
+        }
+        onMouseLeave={note ? () => setBubble(null) : undefined}
+      >
+        {spark && (
+          <SparkSvg
+            type={spark.type}
+            width={width}
+            height={height}
+            values={(() => {
+              const list: (number | null)[] = []
+              for (let r = spark.data.top; r <= Math.min(spark.data.bottom, spark.data.top + 199); r++)
+                for (let c = spark.data.left; c <= Math.min(spark.data.right, spark.data.left + 199); c++) {
+                  const v = valueAt(c, r)
+                  list.push(typeof v === 'number' ? v : null)
+                }
+              return list
+            })()}
+          />
+        )}
         <span>{text}</span>
+        {note && <i className="note-mark" />}
         {isHead && (
           <button
             type="button"
@@ -661,16 +719,30 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       <div className="grid-active" style={box(active)} />
       {clip && clip.sheet === sheetIndex && clip.source === sheet && <div className="grid-copied" style={box(clip.area)} />}
       {fillTo && <div className="grid-filling" style={box(fillTo)} />}
+      {!editing && !chartId && listAt(sheet, anchor.col, anchor.row) && (
+        <button
+          type="button"
+          className="list-button"
+          aria-label="Auswahlliste öffnen"
+          style={{ left: lefts[atRight] + 1, top: topOf(anchor.row), height: rowH }}
+          onMouseDown={(e) => (e.preventDefault(), e.stopPropagation())}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => openList(e.currentTarget)}
+        >
+          ▾
+        </button>
+      )}
       {!editing && !chartId && <div className="fill-handle" style={{ left: lefts[area.right + 1] - 4, top: topOf(area.bottom + 1) - 4 }} onMouseDown={onHandleDown} />}
     </>
   )
 
-  const colHead = (col: number, offset: number, top?: number) => (
+  const colHead = (col: number, offset: number, top?: number) =>
+    hiddenCols.has(col) ? null : (
     <div key={col} className={`col-head${col >= area.left && col <= area.right ? ' active' : ''}`} style={{ left: offset + lefts[col], width: lefts[col + 1] - lefts[col], top, height: top === undefined ? undefined : HEAD_H }} onMouseDown={(e) => onHeaderDown(e, 'col', col)}>
       {colName(col)}
       <span className="col-resize" onMouseDown={(e) => onResizeDown(e, col)} onDoubleClick={() => fitColumn(col)} />
     </div>
-  )
+    )
 
   const rowHead = (row: number, left?: number) =>
     hidden.has(row) ? null : (
@@ -678,6 +750,20 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
         {row + 1}
       </div>
     )
+
+  // ---- Auswahlliste
+
+  function openList(button: Element) {
+    const r = button.getBoundingClientRect()
+    setListMenu({ x: r.right - Math.max(150, lefts[atRight] - lefts[anchor.col]), y: r.bottom + 2 })
+  }
+
+  function choose(item: string) {
+    setListMenu(null)
+    book.startEdit({ text: item })
+    book.commit()
+    focusInput()
+  }
 
   // ---- Diagramme
 
@@ -726,11 +812,12 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
 
   // Die Menüs schließen sich bei Klick daneben und mit Escape
   useEffect(() => {
-    if (!menu && !filterMenu) return
+    if (!menu && !filterMenu && !listMenu) return
     const close = (event: Event) => {
-      if (event.type === 'mousedown' ? (event.target as HTMLElement).closest?.('.menu') : (event as KeyboardEvent).key !== 'Escape') return
+      if (event.type === 'mousedown' ? (event.target as HTMLElement).closest?.('.menu, .list-button') : (event as KeyboardEvent).key !== 'Escape') return
       setMenu(null)
       setFilterMenu(null)
+      setListMenu(null)
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', close)
@@ -738,17 +825,29 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', close)
     }
-  }, [menu, filterMenu])
+  }, [menu, filterMenu, listMenu])
 
   useEffect(() => setFilterMenu(null), [sheetIndex])
+  useEffect(() => setListMenu(null), [sheetIndex, anchor.col, anchor.row])
+  useEffect(() => setBubble(null), [sheet])
 
   const cellEvents = {
     onMouseDown: (e: ReactMouseEvent) => {
+      // Strg+Klick auf einen Link öffnet ihn
+      if (e.button === 0 && e.ctrlKey) {
+        const at = pointed(e)
+        const link = sheet.cells[cellName(at.col, at.row)]?.s?.link
+        if (link) {
+          e.preventDefault()
+          void window.api.openLink(link)
+          return
+        }
+      }
       if (e.button === 0) onChart(null)
       onCellDown(e)
     },
     onDoubleClick: (e: ReactMouseEvent) => {
-      if (!(e.target as HTMLElement).closest('textarea, .fill-handle') && !book.now.current.editing) book.startEdit()
+      if (!(e.target as HTMLElement).closest('textarea, .fill-handle, .list-button') && !book.now.current.editing) book.startEdit()
     },
     onContextMenu: (e: ReactMouseEvent) => {
       e.preventDefault()
@@ -835,6 +934,19 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
               </div>
             )
           })}
+          {showNotes &&
+            Object.entries(sheet.cells).map(([key, cell]) => {
+              if (!cell.note) return null
+              const [, letters, digits] = key.match(/^([A-Z]+)(\d+)$/)!
+              const col = [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1
+              const row = Number(digits) - 1
+              if (hidden.has(row) || col >= COLS) return null
+              return (
+                <div key={key} className="note-bubble" data-keep style={{ left: lefts[col + 1] + 8, top: topOf(row) }}>
+                  {cell.note}
+                </div>
+              )
+            })}
           <textarea
             ref={handles.input}
             className={`cell-editor${editing ? ' open' : ''}`}
@@ -854,11 +966,25 @@ export default function Grid({ book, values, zoom, showFormulas, gridlines, hand
       </div>
       {menu && (
           <ContextList
-            style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.max(8, Math.min(menu.y, window.innerHeight - 290)) }}
+            style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.max(8, Math.min(menu.y, window.innerHeight - 370)) }}
             onClose={() => (setMenu(null), focusInput())}
             onInsert={onInsertLines}
             onClear={() => book.change((now) => clear(now, area, 'values', hidden))}
+            onNote={onNote}
+            onDeleteNote={sheet.cells[cellName(anchor.col, anchor.row)]?.note ? onDeleteNote : undefined}
           />
+      )}
+      {listMenu && listAt(sheet, anchor.col, anchor.row) && (
+        <div className="menu context list-menu" data-keep style={{ left: Math.max(8, Math.min(listMenu.x, window.innerWidth - 230)), top: Math.max(8, Math.min(listMenu.y, window.innerHeight - 310)) }}>
+          {listItems(sheet, valueAt, listAt(sheet, anchor.col, anchor.row)!).map((item) => (
+            <MenuItem key={item} label={item} checked={display(valueAt(anchor.col, anchor.row), sheet.cells[cellName(anchor.col, anchor.row)]?.s?.format) === item} onClick={() => choose(item)} />
+          ))}
+        </div>
+      )}
+      {bubble && !showNotes && !menu && (
+        <div className="note-bubble floating" data-keep style={{ left: Math.min(bubble.x, window.innerWidth - 240), top: Math.min(bubble.y, window.innerHeight - 120) }}>
+          {bubble.note}
+        </div>
       )}
       {filterMenu && filtered && sheet.filter && (
         <FilterList
@@ -915,7 +1041,7 @@ function FilterList(props: { x: number; y: number; entries: string[]; excluded: 
   )
 }
 
-function ContextList({ style, onClose, onInsert, onClear }: { style: CSSProperties; onClose: () => void; onInsert: Props['onInsertLines']; onClear: () => void }) {
+function ContextList({ style, onClose, onInsert, onClear, onNote, onDeleteNote }: { style: CSSProperties; onClose: () => void; onInsert: Props['onInsertLines']; onClear: () => void; onNote: () => void; onDeleteNote?: () => void }) {
   const items: [string, () => void][] = [
     ['Ausschneiden', () => void window.api.edit('cut')],
     ['Kopieren', () => void window.api.edit('copy')],
@@ -924,8 +1050,10 @@ function ContextList({ style, onClose, onInsert, onClear }: { style: CSSProperti
     ['Spalten einfügen', () => onInsert('col', false)],
     ['Zeilen löschen', () => onInsert('row', true)],
     ['Spalten löschen', () => onInsert('col', true)],
-    ['Inhalte löschen', onClear]
+    ['Inhalte löschen', onClear],
+    ['Kommentar…', onNote]
   ]
+  if (onDeleteNote) items.push(['Kommentar löschen', onDeleteNote])
   return (
     <div className="menu context" style={style} onMouseDown={(e) => (e.preventDefault(), e.stopPropagation())}>
       {items.map(([label, run]) => (
